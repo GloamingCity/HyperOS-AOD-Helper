@@ -1,0 +1,12 @@
+.state/
+.force_rro
+system/
+product/
+system_ext/
+vendor/
+odm/
+mi_ext/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,2 @@
+# 解除部分 LTPS 机型对全屏 AOD 显示时长模式（始终显示）的能力限制
+ro.vendor.mi_sf.ltps.support=false
