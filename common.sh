@@ -4,7 +4,7 @@
 
 AOD_MARKER="<!-- hyperos-aod-helper -->"
 AOD_RRO_FILENAME="FullAodCompatOverlay.apk"
-AOD_BASE_DESC="✅ 为小米 / Redmi HyperOS LTPS 机型原生解锁全天候全屏息屏显示（兼容高通/天玑、直板/折叠屏、Magisk/KSU/APatch 与各类元模块）。"
+AOD_BASE_DESC="✅ 为小米 / REDMI LTPS 机型解锁全屏AOD。"
 AOD_FAILSAFE_DESC="❌ 已触发防砖保护并自动禁用。"
 
 aod_log() {
