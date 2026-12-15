@@ -23,7 +23,7 @@ fi
 
 ui_print "- 设备代号: $AOD_RESULT_DEV"
 ui_print "- 源配置文件: $AOD_RESULT_XML"
-ui_print "- 挂载布局: $AOD_RESULT_LAYOUT (metamodule: $AOD_RESULT_META)"
+ui_print "- 挂载布局: $AOD_RESULT_LAYOUT (元模块: $AOD_RESULT_META)"
 if [ "$AOD_RESULT_FOLD" = "1" ]; then
     ui_print "- 折叠屏兼容: 已启用 (同步解锁内屏全屏息屏)"
 fi

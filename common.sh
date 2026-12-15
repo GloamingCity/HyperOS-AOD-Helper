@@ -33,6 +33,15 @@ aod_get_metamodule_name() {
     fi
 }
 
+aod_get_metamodule_display_name() {
+    local meta
+    meta="$(aod_get_metamodule_name)"
+    case "$meta" in
+        nomount) printf 'NoMount' ;;
+        *) printf '%s' "$meta" ;;
+    esac
+}
+
 aod_detect_layout_mode() {
     # NoMount 按模块根目录独立分区加载 (e.g. $MODDIR/product/...)
     # Magisk 及基于 OverlayFS 的元模块 (meta-overlayfs, mountify, hybrid_mount) 按 $MODDIR/system/product/... 加载
@@ -372,7 +381,7 @@ aod_prepare_files() {
     AOD_RESULT_DEV="$dev"
     AOD_RESULT_XML="$src_xml"
     AOD_RESULT_LAYOUT="$layout_mode"
-    AOD_RESULT_META="$(aod_get_metamodule_name)"
+    AOD_RESULT_META="$(aod_get_metamodule_display_name)"
     AOD_RESULT_FOLD="$is_fold"
     AOD_RESULT_RRO="$use_rro"
 
@@ -381,18 +390,5 @@ aod_prepare_files() {
 }
 
 aod_format_active_desc() {
-    local moddir="$1"
-    local state_dir="$moddir/.state"
-    local dev meta fold rro tags
-    dev="$(cat "$state_dir/device" 2>/dev/null)"
-    meta="$(aod_get_metamodule_name)"
-    fold="$(cat "$state_dir/is_fold" 2>/dev/null)"
-    rro="$(cat "$state_dir/use_rro" 2>/dev/null)"
-
-    tags="${dev:-unknown}"
-    [ "$meta" != "none" ] && tags="${tags} | ${meta}"
-    [ "$fold" = "1" ] && tags="${tags} | 折叠屏"
-    [ "$rro" = "1" ] && tags="${tags} | +RRO"
-
-    printf '已原生解锁全天候全屏息屏显示 [%s]' "$tags"
+    printf '%s' "$AOD_BASE_DESC"
 }
