@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.hyperos.aod.helper"
+    android:versionCode="100"
+    android:versionName="1.0.0">
+
+    <application android:hasCode="false" />
+
+    <overlay
+        android:targetPackage="com.android.systemui"
+        android:isStatic="true"
+        android:priority="999" />
+</manifest>
