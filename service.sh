@@ -18,7 +18,8 @@ if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
     if [ -f "$STATE_DIR/boot_pending" ]; then
         rm -f "$STATE_DIR/boot_pending" 2>/dev/null
         aod_set_description "$MODDIR" "$(aod_format_active_desc "$MODDIR")"
-        aod_log "service.sh 检测到开机完成，已清除 boot_pending 标记"
+        aod_prewarm_page_cache
+        aod_log "service.sh 检测到开机完成，已清除 boot_pending 标记并触发 MIUIAod 文件缓存预热"
     fi
 fi
 exit 0

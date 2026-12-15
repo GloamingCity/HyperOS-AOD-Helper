@@ -4,7 +4,8 @@
 
 AOD_MARKER="<!-- hyperos-aod-helper -->"
 AOD_RRO_FILENAME="FullAodCompatOverlay.apk"
-AOD_BASE_DESC="为小米 / Redmi HyperOS LTPS 机型原生解锁全天候全屏息屏显示（兼容高通/天玑、直板/折叠屏、Magisk/KSU/APatch 与各类元模块）"
+AOD_BASE_DESC="✅ 为小米 / Redmi HyperOS LTPS 机型原生解锁全天候全屏息屏显示（兼容高通/天玑、直板/折叠屏、Magisk/KSU/APatch 与各类元模块）。"
+AOD_FAILSAFE_DESC="❌ 已触发防砖保护并自动禁用。"
 
 aod_log() {
     local ts
@@ -391,4 +392,20 @@ aod_prepare_files() {
 
 aod_format_active_desc() {
     printf '%s' "$AOD_BASE_DESC"
+}
+
+# 开机后只读预热 MIUIAod 插件 APK/VDEX/ODEX 到内核 Page Cache，减轻首次锁屏冷读盘开销
+aod_prewarm_page_cache() {
+    (
+        local f
+        for f in \
+            /product/priv-app/MIUIAod/MIUIAod.apk \
+            /product/priv-app/MIUIAod/oat/arm64/MIUIAod.odex \
+            /product/priv-app/MIUIAod/oat/arm64/MIUIAod.vdex \
+            /system_ext/priv-app/MIUIAod/MIUIAod.apk \
+            /system_ext/priv-app/MIUIAod/oat/arm64/MIUIAod.odex \
+            /system_ext/priv-app/MIUIAod/oat/arm64/MIUIAod.vdex; do
+            [ -f "$f" ] && cat "$f" > /dev/null 2>&1
+        done
+    ) >/dev/null 2>&1 &
 }

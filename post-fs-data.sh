@@ -17,7 +17,7 @@ if [ -f "$BOOT_PENDING" ]; then
     rm -f "$BOOT_PENDING"
     aod_clear_mount_tree "$MODDIR"
     touch "$MODDIR/disable"
-    aod_set_description "$MODDIR" "已触发防砖保护并自动禁用"
+    aod_set_description "$MODDIR" "$AOD_FAILSAFE_DESC"
     exit 0
 fi
 
@@ -40,7 +40,7 @@ if [ -z "$SRC_XML" ]; then
     aod_log "启动期未找到原机 device_features XML，自动禁用模块"
     aod_clear_mount_tree "$MODDIR"
     touch "$MODDIR/disable"
-    aod_set_description "$MODDIR" "已触发防砖保护并自动禁用"
+    aod_set_description "$MODDIR" "$AOD_FAILSAFE_DESC"
     exit 0
 fi
 
@@ -66,7 +66,7 @@ if [ "$NEED_REBUILD" = "1" ]; then
         aod_log "启动期同步配置失败 ($AOD_LAST_ERR)，触发防砖保护并自动禁用模块"
         aod_clear_mount_tree "$MODDIR"
         touch "$MODDIR/disable"
-        aod_set_description "$MODDIR" "已触发防砖保护并自动禁用"
+        aod_set_description "$MODDIR" "$AOD_FAILSAFE_DESC"
         exit 0
     fi
 fi
