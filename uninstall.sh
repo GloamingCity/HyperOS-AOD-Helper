@@ -2,5 +2,5 @@
 # HyperOS AOD Helper - Uninstall cleanup
 
 MODDIR="${0%/*}"
-rm -rf "$MODDIR/.state" 2>/dev/null
+rm -rf "$MODDIR/.state" "$MODDIR/.payload" 2>/dev/null
 exit 0

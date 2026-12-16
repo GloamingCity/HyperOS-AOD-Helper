@@ -13,7 +13,7 @@
 
 - **模块名称**：HyperOS AOD Helper
 - **模块 ID**：`hyperos-aod-helper`
-- **当前版本**：`v1.0.0`（`versionCode: 100`）
+- **当前版本**：`v1.1.0`（`versionCode: 110`）
 - **作者**：GloamingCity
 - **适用框架**：KernelSU、APatch、Magisk
 
@@ -29,9 +29,12 @@
   - 保持克制：不伪装 `ro.vendor.mi_sf.ltpo.support`，不写入仅影响刷新率悬浮窗显示数值的无效属性。
 - **按需低算力兼容（内置无代码 RRO）**
   - 仅在检测到设备算力等级 `persist.sys.computilityV2.devicelevel < 4` 且当前 `MiuiSystemUI` 包含对应校验项时，才自动挂载内置纯资源 RRO 覆盖包；高算力机型或无该门槛的机型自动跳过，零额外开销。
-- **全平台挂载自适应与 OTA 自动同步**
-  - 自动识别挂载环境，兼容 **NoMount**（独立分区根路径 VFS 重定向）、**Mountify**、**Hybrid Mount**、**meta-overlayfs** 等常见元模块以及 **Magisk** 标准挂载。
-  - 每次开机在挂载前自动校验原机 `device_features` XML 哈希，系统 OTA 升级后自动基于新版原厂配置重新修补，避免旧配置覆盖新系统。
+- **全主流元模块优先 + 无元模块自挂载兜底 + OTA 自动同步**
+  - **元模块优先**：自动识别当前挂载环境并按对应规范生成目录与分区软链，完整适配 **NoMount**（独立分区根路径 VFS 重定向）、**Hybrid Mount**、**Mountify**、**Magic Mount（`meta-magic_mount-rs` / `meta-mm`）**、**meta-overlayfs** 以及 **Magisk** 原生挂载。
+  - **无元模块自挂载兜底**：在 KernelSU / APatch 下若未安装元模块或元模块被禁用，模块自动切换为安全自挂载模式（`mount --bind` 覆盖目标 XML，低算力 RRO 尝试只读 OverlayFS 叠加），并在刷入日志中明确提示当前走元模块还是自挂载（如需更好隐藏效果推荐搭配 **NoMount**）。
+  - **OTA 自动同步**：每次开机在挂载前自动校验原机 `device_features` XML 哈希与挂载环境变化，系统升级或切换元模块后自动重新生成配置。
+- **一键诊断报告（管理器「执行」按钮）**
+  - 支持在 KernelSU / APatch / Magisk 模块列表点击 **「执行 / 操作」** 按钮，一屏输出设备型号、芯片算力、元模块与挂载方式、XML 与 RRO 实际生效校验、系统全屏 AOD 实时开关/禁用原因/锁屏壁纸类型以及最近运行日志，方便直接截图反馈排查问题。
 - **开机缓存预热**
   - 开机完成后在后台无感预读 `MIUIAod` 组件文件至系统内存缓存，减轻首次锁屏冷加载读盘开销。
 
@@ -54,6 +57,7 @@
    - 若启动异常卡在开机画面，长按电源键强制重启一次，下次启动将自动检测到上次开机未完成，立即清空挂载树、自动禁用本模块并安全进入桌面。
 3. **模块页状态描述**：
    - 正常生效：`✅ 为小米 / REDMI LTPS 机型解锁全屏AOD。`
+   - 挂载未生效：`⚠️ 模块已启用但配置未生效，请点击「执行」查看诊断。`
    - 触发防砖：`❌ 已触发防砖保护并自动禁用。`
 4. **通用安全模式兜底**：如遇极端异常，KernelSU 用户可在开机第一屏 Logo 后、进入开机动画前快速连续按 **音量下键 3 次以上** 进入安全模式禁用全部模块。
 
@@ -64,9 +68,9 @@
 模块内 `assets/FullAodCompatOverlay.apk` 为 Android 原生静态资源覆盖包（**零 Java 代码、无桌面图标、无需 LSPosed 或勾选作用域**），仅包含对 `com.android.systemui` 布尔资源 `config_support_aod_feature_for_device=true` 的单行覆写，完整源码位于本仓库 [rro_src/](rro_src/) 目录可供核验。
 
 - **包名**：`io.github.hyperos.aod.helper`
-- **版本**：`1.0.0`（`versionCode: 100`）
+- **版本**：`1.1.0`（`versionCode: 110`）
 - **SDK 范围**：`minSdk 31` / `targetSdk 37`（Android 17）
-- **APK SHA-256**：`10ae5967f296489ad2282fcabf56660336a6cf90b9a025bed794cbbd1ca14e7b`
+- **APK SHA-256**：`ff69c671c71cfea75a5e1b1f349e7cd1035b3f899ff9f0c694f66487a80a5632`
 - **签名证书 DN**：`CN=HyperOS AOD Helper, OU=RRO, O=GloamingCity, L=CN, ST=CN, C=CN`
 - **签名证书 SHA-256 指纹**：`e1b23325710dd2b855afae31d946f0e3e245088da0bea0b4c9884abd728de26c`
 - **签名证书 SHA-1 指纹**：`90e871d6a93ec3d6889ff4c4192beffbf754d4dc`

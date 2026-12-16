@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # HyperOS AOD Helper - post-fs-data stage
 # 1. 单标记防砖保护：若上次开机未完成，自动禁用并跳过挂载
-# 2. OTA / 元模块切换自动同步：挂载前检测原机 XML 或挂载布局变更并自动重生成
+# 2. 元模块优先 + 自挂载兜底 + OTA 升级后 XML 哈希检测自动同步
 
 MODDIR="${0%/*}"
 . "$MODDIR/common.sh"
@@ -21,13 +21,15 @@ if [ -f "$BOOT_PENDING" ]; then
     exit 0
 fi
 
-# ---- 2. 检查是否需要重新同步 (OTA 升级 / 切换元模块 / 强制 RRO 变更 / 文件缺失) ----
+# ---- 2. 检查是否需要重新同步 (OTA 升级 / 元模块增删切换 / RRO 状态变更 / 文件缺失) ----
 NEED_REBUILD=0
 
 DEV="$(aod_get_device)"
 SRC_XML="$(aod_find_device_feature_xml "$DEV")"
-CUR_LAYOUT="$(aod_detect_layout_mode)"
-LAST_LAYOUT="$(cat "$STATE_DIR/layout_mode" 2>/dev/null)"
+CUR_STRATEGY="$(aod_detect_mount_strategy)"
+CUR_META="$(aod_get_active_metamodule)"
+LAST_STRATEGY="$(cat "$STATE_DIR/mount_strategy" 2>/dev/null)"
+LAST_META="$(cat "$STATE_DIR/meta_id" 2>/dev/null)"
 LAST_HASH="$(cat "$STATE_DIR/orig_xml.sha256" 2>/dev/null)"
 LAST_RRO="$(cat "$STATE_DIR/use_rro" 2>/dev/null)"
 
@@ -44,11 +46,11 @@ if [ -z "$SRC_XML" ]; then
     exit 0
 fi
 
-XML_REL="$(aod_target_rel_path "$SRC_XML" "$CUR_LAYOUT")"
+XML_REL="$(aod_target_rel_path "$SRC_XML" "$CUR_STRATEGY")"
 if [ ! -f "$MODDIR/$XML_REL" ]; then
     NEED_REBUILD=1
-elif [ "$CUR_LAYOUT" != "$LAST_LAYOUT" ]; then
-    aod_log "检测到挂载布局变更: $LAST_LAYOUT -> $CUR_LAYOUT"
+elif [ "$CUR_STRATEGY" != "$LAST_STRATEGY" ] || [ "$CUR_META" != "$LAST_META" ]; then
+    aod_log "检测到挂载环境变更: strategy($LAST_STRATEGY->$CUR_STRATEGY) meta($LAST_META->$CUR_META)"
     NEED_REBUILD=1
 elif [ "$WANT_RRO" != "$LAST_RRO" ]; then
     aod_log "检测到 RRO 启用状态变更: $LAST_RRO -> $WANT_RRO"
@@ -69,9 +71,19 @@ if [ "$NEED_REBUILD" = "1" ]; then
         aod_set_description "$MODDIR" "$AOD_FAILSAFE_DESC"
         exit 0
     fi
+else
+    # 确保 Hybrid Mount / Magic Mount / Mountify / meta-overlayfs 的软链存在
+    aod_sync_partition_symlinks "$MODDIR" "$CUR_STRATEGY"
 fi
 
-# ---- 3. 写入本次启动待确认标记（开机完成后由 boot-completed.sh / service.sh 清除）----
+# ---- 3. 若处于无元模块兜底模式，立刻执行模块自挂载 ----
+if [ "$CUR_STRATEGY" = "self_mount" ]; then
+    if ! aod_do_self_mount "$MODDIR"; then
+        aod_log "自挂载兜底执行失败"
+    fi
+fi
+
+# ---- 4. 写入本次启动待确认标记（开机完成后由 boot-completed.sh / service.sh 清除）----
 touch "$BOOT_PENDING" 2>/dev/null
-aod_log "post-fs-data 完成，已设置 boot_pending 标记"
+aod_log "post-fs-data 完成 (strategy=$CUR_STRATEGY, meta=$CUR_META)，已设置 boot_pending 标记"
 exit 0
