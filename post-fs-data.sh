@@ -56,10 +56,15 @@ elif [ "$WANT_RRO" != "$LAST_RRO" ]; then
     aod_log "检测到 RRO 启用状态变更: $LAST_RRO -> $WANT_RRO"
     NEED_REBUILD=1
 elif ! grep -qF "$AOD_MARKER" "$SRC_XML" 2>/dev/null; then
-    CUR_HASH="$(aod_calc_hash "$SRC_XML")"
-    if [ -n "$CUR_HASH" ] && [ "$CUR_HASH" != "$LAST_HASH" ]; then
-        aod_log "检测到系统 OTA 更新 (原机 XML 哈希变化)，重新生成配置"
+    if [ "$LAST_HASH" = "REBUILD_ON_BOOT" ]; then
+        aod_log "覆盖升级后首次启动，重新校对原机 XML 配置"
         NEED_REBUILD=1
+    else
+        CUR_HASH="$(aod_calc_hash "$SRC_XML")"
+        if [ -n "$CUR_HASH" ] && [ "$CUR_HASH" != "$LAST_HASH" ]; then
+            aod_log "检测到系统 OTA 更新 (原机 XML 哈希变化)，重新生成配置"
+            NEED_REBUILD=1
+        fi
     fi
 fi
 
@@ -85,5 +90,5 @@ fi
 
 # ---- 4. 写入本次启动待确认标记（开机完成后由 boot-completed.sh / service.sh 清除）----
 touch "$BOOT_PENDING" 2>/dev/null
-aod_log "post-fs-data 完成 (strategy=$CUR_STRATEGY, meta=$CUR_META)，已设置 boot_pending 标记"
+aod_log "post-fs-data 完成 (strategy=$CUR_STRATEGY, meta=$(aod_format_metamodule_name "$CUR_META"))，已设置 boot_pending 标记"
 exit 0
