@@ -33,7 +33,7 @@ STRATEGY_DESC="$(aod_format_strategy_desc "$CUR_STRATEGY" "$META_NAME")"
 SRC_XML="$(cat "$STATE_DIR/src_xml" 2>/dev/null)"
 [ -z "$SRC_XML" ] && SRC_XML="$(aod_find_device_feature_xml "$DEV")"
 
-# 获取系统组件版本与代码特征（判断 ROM 是否原生包含全屏 AOD 代码）
+# 获取系统组件版本与代码特征（判断 ROM 是否原生包含全屏AOD代码）
 get_pkg_ver() {
     dumpsys package "$1" 2>/dev/null | awk -F= '/versionName=/{print $2; exit}' | tr -d '\r\n'
 }
@@ -150,8 +150,31 @@ else
     echo " RRO兼容包: 未启用 (当前机型无需启用)"
 fi
 
+HIDE_DOTS="$(cat "$STATE_DIR/hide_prox_dots" 2>/dev/null | tr -d '\r\n')"
+SRC_NONUI="$(cat "$STATE_DIR/src_nonui" 2>/dev/null)"
+[ -z "$SRC_NONUI" ] && SRC_NONUI="$(aod_find_nonui_json)"
+if [ "$HIDE_DOTS" = "1" ]; then
+    if [ -n "$SRC_NONUI" ] && aod_nonui_is_disabled "$SRC_NONUI"; then
+        if aod_nonui_persist_is_disabled; then
+            echo " 息屏光点 : 已隐藏 (use_prox=0) -> ✅ 已生效 (QSH 已加载)"
+        else
+            echo " 息屏光点 : 已隐藏 (use_prox=0) -> ⚠️ 文件已挂载但 QSH 缓存未更新，请重启"
+        fi
+    else
+        echo " 息屏光点 : 已开启隐藏 -> ❌ oem_nonui.json 未挂载 (检查 /odm 挂载支持)"
+    fi
+elif [ -n "$SRC_NONUI" ]; then
+    if aod_nonui_persist_is_disabled; then
+        echo " 息屏光点 : 原厂默认 -> ⚠️ QSH 缓存残留禁用状态，请重刷选【音量+】后重启"
+    else
+        echo " 息屏光点 : 原厂默认 (保留满血红外防误触)"
+    fi
+else
+    echo " 息屏光点 : 不适用 (当前机型无高通 NonUi 红外配置)"
+fi
+
 echo ""
-echo "[3. 系统全屏 AOD 实时状态]"
+echo "[3. 系统全屏AOD实时状态]"
 AOD_MODE="$(settings get secure aod_mode 2>/dev/null | tr -d '\r\n')"
 if [ -z "$AOD_MODE" ] || [ "$AOD_MODE" = "null" ]; then
     AOD_MODE="$(settings get secure aod_mode_user_set 2>/dev/null | tr -d '\r\n')"

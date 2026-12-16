@@ -5,6 +5,7 @@
 AOD_MARKER="<!-- hyperos-aod-helper -->"
 AOD_RRO_FILENAME="FullAodCompatOverlay.apk"
 AOD_RRO_PKG="io.github.hyperos.aod.helper"
+AOD_NONUI_PERSIST="/mnt/vendor/persist/sensors/registry/registry/oem_nonui.json.oem_nonui.feature"
 AOD_BASE_DESC="✅ 为小米 / REDMI LTPS 机型解锁全屏AOD。"
 AOD_FAILSAFE_DESC="❌ 已触发防砖保护并自动禁用。"
 AOD_UNMOUNTED_DESC="⚠️ 模块已启用但配置未生效，请点击「执行」查看诊断。"
@@ -217,7 +218,8 @@ aod_clear_mount_tree() {
 }
 
 # 为 Hybrid Mount / Magic Mount / Mountify / meta-overlayfs 创建顶层分区兼容软链
-# (与 meta-hybrid_mount / meta-magic_mount-rs 的 metainstall.sh 规范保持完全一致)
+# (与 meta-hybrid_mount / meta-magic_mount-rs 的 metainstall.sh 规范保持完全一致；
+#  对 odm 等无 /system/odm 软链但存在独立 /odm 分区的机型也同步创建顶层软链)
 aod_sync_partition_symlinks() {
     local moddir="$1"
     local strategy="$2"
@@ -225,9 +227,11 @@ aod_sync_partition_symlinks() {
 
     local part
     for part in product system_ext vendor odm mi_ext; do
-        if [ -d "$moddir/system/$part" ] && [ -d "/$part" ] && [ -L "/system/$part" ]; then
-            if [ ! -e "$moddir/$part" ] && [ ! -L "$moddir/$part" ]; then
-                ln -sf "./system/$part" "$moddir/$part" 2>/dev/null
+        if [ -d "$moddir/system/$part" ] && [ -d "/$part" ]; then
+            if [ -L "/system/$part" ] || [ "$part" = "odm" ]; then
+                if [ ! -e "$moddir/$part" ] && [ ! -L "$moddir/$part" ]; then
+                    ln -sf "./system/$part" "$moddir/$part" 2>/dev/null
+                fi
             fi
         fi
     done
@@ -430,6 +434,318 @@ aod_fix_dir_perms() {
             chcon -R u:object_r:system_file:s0 "$moddir/$d" 2>/dev/null || true
         fi
     done
+
+    # 传感器 JSON 位于 /odm 或 /vendor，必须使用 vendor_configs_file 上下文以便 vendor.sensors 读取
+    local nonui_f
+    for nonui_f in \
+        "$moddir/odm/etc/sensors/config/oem_nonui.json" \
+        "$moddir/system/odm/etc/sensors/config/oem_nonui.json" \
+        "$moddir/.payload/odm/etc/sensors/config/oem_nonui.json" \
+        "$moddir/vendor/etc/sensors/config/oem_nonui.json" \
+        "$moddir/system/vendor/etc/sensors/config/oem_nonui.json" \
+        "$moddir/.payload/vendor/etc/sensors/config/oem_nonui.json"; do
+        if [ -f "$nonui_f" ]; then
+            chmod 0644 "$nonui_f" 2>/dev/null
+            chcon u:object_r:vendor_configs_file:s0 "$nonui_f" 2>/dev/null || true
+        fi
+    done
+}
+
+# ---- 高通 QSH 屏下红外防误触配置 (oem_nonui.json) 辅助函数 ----
+
+aod_find_nonui_json() {
+    local cand
+    for cand in \
+        /odm/etc/sensors/config/oem_nonui.json \
+        /vendor/etc/sensors/config/oem_nonui.json; do
+        if [ -f "$cand" ] && grep -q '"use_prox"' "$cand" 2>/dev/null; then
+            printf '%s' "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# 判断指定 oem_nonui.json 中 use_prox 的 data 是否已为 0
+aod_nonui_is_disabled() {
+    local file="$1"
+    [ -f "$file" ] || return 1
+    awk '
+        BEGIN { in_blk=0; found=0 }
+        /"use_prox"[[:space:]]*:/ { in_blk=1 }
+        in_blk {
+            if ($0 ~ /"data"[[:space:]]*:[[:space:]]*"0"/) { found=1; exit 0 }
+            if ($0 ~ /\}/) { in_blk=0 }
+        }
+        END { exit(found ? 0 : 1) }
+    ' "$file" 2>/dev/null
+}
+
+# 判断 QSH persist 缓存中 use_prox 是否已生效为 data="0"
+aod_nonui_persist_is_disabled() {
+    [ -f "$AOD_NONUI_PERSIST" ] || return 1
+    grep -qE '"use_prox"[[:space:]]*:[[:space:]]*\{[^}]*"data"[[:space:]]*:[[:space:]]*"0"' "$AOD_NONUI_PERSIST" 2>/dev/null
+}
+
+# 首次启用隐藏小白点前备份原厂 QSH persist 缓存（绝不覆盖已有的原厂备份）
+aod_backup_nonui_persist() {
+    local moddir="$1"
+    local bak="$moddir/.state/oem_nonui.feature.bak"
+    [ -f "$bak" ] && return 0
+    if [ -f "$AOD_NONUI_PERSIST" ] && ! aod_nonui_persist_is_disabled; then
+        mkdir -p "$moddir/.state" 2>/dev/null
+        cp -f "$AOD_NONUI_PERSIST" "$bak" 2>/dev/null
+        aod_log "已备份原厂 QSH 传感器缓存: $bak"
+    fi
+}
+
+# 还原原厂 QSH persist 缓存（切换回原厂、触发防砖保护或卸载模块时调用）
+aod_restore_nonui_persist() {
+    local moddir="$1"
+    local bak="$moddir/.state/oem_nonui.feature.bak"
+
+    # 若使用 NoMount，同步尝试移除可能残留的运行态规则
+    if [ -x "/data/adb/modules/nomount/bin/nm" ]; then
+        /data/adb/modules/nomount/bin/nm rule del /odm/etc/sensors/config/oem_nonui.json >/dev/null 2>&1 || true
+        /data/adb/modules/nomount/bin/nm rule del /vendor/etc/sensors/config/oem_nonui.json >/dev/null 2>&1 || true
+    fi
+
+    if [ -f "$bak" ] && [ -s "$bak" ]; then
+        if [ -d "$(dirname "$AOD_NONUI_PERSIST")" ]; then
+            cp -f "$bak" "$AOD_NONUI_PERSIST" 2>/dev/null
+            chown system:system "$AOD_NONUI_PERSIST" 2>/dev/null || true
+            chmod 0600 "$AOD_NONUI_PERSIST" 2>/dev/null || true
+            chcon u:object_r:vendor_persist_sensors_file:s0 "$AOD_NONUI_PERSIST" 2>/dev/null || true
+            aod_log "已从备份还原原厂 QSH 传感器缓存"
+        fi
+    elif aod_nonui_persist_is_disabled; then
+        # 无备份文件时删除被模块改写过的缓存，下次开机 QSH 将自动从原厂 /odm 重建
+        rm -f "$AOD_NONUI_PERSIST" 2>/dev/null
+        aod_log "已清除 QSH 传感器缓存，下次开机将自动从原厂配置重建"
+    fi
+}
+
+# 动态修补 oem_nonui.json：将 use_prox.data 设为 "0"，若未修补过则将 ver 递增 1 触发 QSH 热重载
+aod_patch_nonui_json() {
+    local src_json="$1"
+    local dst_json="$2"
+    local bump_ver="${3:-1}"
+    local tmp_json="${dst_json}.tmp"
+
+    mkdir -p "$(dirname "$dst_json")" || return 1
+
+    awk -v bump="$bump_ver" '
+        BEGIN { in_blk=0; ok=0 }
+        /"use_prox"[[:space:]]*:/ { in_blk=1 }
+        in_blk {
+            if (bump == "1" && match($0, /"ver"[[:space:]]*:[[:space:]]*"[0-9]+"/)) {
+                seg = substr($0, RSTART, RLENGTH)
+                val = seg
+                sub(/^.*"ver"[[:space:]]*:[[:space:]]*"/, "", val)
+                sub(/"$/, "", val)
+                new_ver = val + 1
+                sub(/"[0-9]+"$/, "\"" new_ver "\"", seg)
+                $0 = substr($0, 1, RSTART - 1) seg substr($0, RSTART + RLENGTH)
+            }
+            if (match($0, /"data"[[:space:]]*:[[:space:]]*"[^"]*"/)) {
+                seg = substr($0, RSTART, RLENGTH)
+                sub(/"[^"]*"$/, "\"0\"", seg)
+                $0 = substr($0, 1, RSTART - 1) seg substr($0, RSTART + RLENGTH)
+                ok = 1
+            }
+            if ($0 ~ /\}/) { in_blk=0 }
+        }
+        { print }
+        END { exit(ok ? 0 : 1) }
+    ' "$src_json" > "$tmp_json" 2>/dev/null
+
+    if [ $? -ne 0 ] || [ ! -s "$tmp_json" ] || ! aod_nonui_is_disabled "$tmp_json"; then
+        rm -f "$tmp_json" 2>/dev/null
+        return 1
+    fi
+
+    mv -f "$tmp_json" "$dst_json" || { rm -f "$tmp_json"; return 1; }
+    chmod 0644 "$dst_json" 2>/dev/null
+    chcon u:object_r:vendor_configs_file:s0 "$dst_json" 2>/dev/null || true
+    return 0
+}
+
+# 判断当前策略下 oem_nonui.json 是否需要通过 post-fs-data bind mount 兜底
+# (self_mount 模式，或 Magisk 模式下目标位于 /odm 且系统不存在 /system/odm 软链)
+aod_nonui_needs_bind_mount() {
+    local src_nonui="$1"
+    local strategy="$2"
+    if [ "$strategy" = "self_mount" ]; then
+        return 0
+    fi
+    case "$src_nonui" in
+        /odm/*)
+            if [ "$strategy" = "magisk" ] && [ ! -L "/system/odm" ]; then
+                return 0
+            fi
+            ;;
+    esac
+    return 1
+}
+
+# 绑定挂载单文件 oem_nonui.json（在 early-boot 的 vendor.sensors 启动前执行）
+aod_bind_mount_nonui() {
+    local moddir="$1"
+    local state_dir="$moddir/.state"
+    local hide_dots src_nonui payload_nonui err_msg
+
+    hide_dots="$(cat "$state_dir/hide_prox_dots" 2>/dev/null)"
+    [ "$hide_dots" = "1" ] || return 0
+    src_nonui="$(cat "$state_dir/src_nonui" 2>/dev/null)"
+    [ -n "$src_nonui" ] && [ -f "$src_nonui" ] || return 0
+    payload_nonui="$moddir/.payload$src_nonui"
+    [ -f "$payload_nonui" ] || return 0
+
+    if aod_nonui_is_disabled "$src_nonui"; then
+        aod_log "目标 $src_nonui 已处于 use_prox=0，跳过重复 bind 挂载"
+        return 0
+    fi
+
+    chmod 0644 "$payload_nonui" 2>/dev/null
+    chcon u:object_r:vendor_configs_file:s0 "$payload_nonui" 2>/dev/null || true
+    err_msg="$(mount -o bind "$payload_nonui" "$src_nonui" 2>&1)"
+    if [ $? -ne 0 ] && command -v busybox >/dev/null 2>&1; then
+        err_msg="$(busybox mount -o bind "$payload_nonui" "$src_nonui" 2>&1)"
+    fi
+    if aod_nonui_is_disabled "$src_nonui"; then
+        mount -o remount,ro,bind "$src_nonui" 2>/dev/null || true
+        aod_log "oem_nonui.json 挂载成功 (bind): $src_nonui"
+        return 0
+    else
+        aod_log "oem_nonui.json 挂载失败 (bind): $src_nonui -> ${err_msg:-unknown error}"
+        return 1
+    fi
+}
+
+# 安装期音量键选择器：wait_sec=0 表示一直等待按键；返回 0=音量+(原厂默认), 1=音量-(隐藏小白点), 2=无法读取/超时
+aod_wait_volume_key() {
+    local wait_sec="${1:-0}"
+    local state_dir="$2"
+    local res_file="$state_dir/.volkey_res"
+    local pid_file="$state_dir/.volkey_pids"
+    rm -f "$res_file" "$pid_file" 2>/dev/null
+
+    command -v getevent >/dev/null 2>&1 || return 2
+
+    # 稍等 1 秒，避开点击「刷入」瞬间的触屏/按键残留事件
+    sleep 1
+
+    local devs
+    devs="$(getevent -p 2>/dev/null | awk '
+        /^add device [0-9]+: / { dev=$4; in_key=0; next }
+        /KEY \(0001\):/ { in_key=1 }
+        in_key && /(^|[[:space:]])007[23]([[:space:]]|$)/ {
+            if (dev != "" && !seen[dev]++) print dev
+        }
+        in_key && /^[[:space:]]*[A-Z]+ \([0-9a-fA-F]+\):/ && $0 !~ /KEY \(0001\):/ { in_key=0 }
+    ')"
+
+    if [ -n "$devs" ]; then
+        local wpids="" dev idx=0
+        for dev in $devs; do
+            idx=$((idx + 1))
+            (
+                local tmp_ev="$state_dir/.volkey_ev_${idx}"
+                while [ ! -f "$res_file" ]; do
+                    rm -f "$tmp_ev" 2>/dev/null
+                    if [ "$wait_sec" -gt 0 ] && command -v timeout >/dev/null 2>&1; then
+                        timeout "$wait_sec" getevent -lqc 1 "$dev" > "$tmp_ev" 2>/dev/null &
+                    else
+                        getevent -lqc 1 "$dev" > "$tmp_ev" 2>/dev/null &
+                    fi
+                    local gpid=$!
+                    echo "$gpid" >> "$pid_file"
+                    wait "$gpid" 2>/dev/null
+                    [ -f "$res_file" ] && break
+                    local ev
+                    ev="$(cat "$tmp_ev" 2>/dev/null)"
+                    rm -f "$tmp_ev" 2>/dev/null
+                    [ -z "$ev" ] && break
+                    case "$ev" in
+                        *KEY_VOLUMEUP*DOWN*)
+                            echo "UP" > "$res_file"
+                            break
+                            ;;
+                        *KEY_VOLUMEDOWN*DOWN*)
+                            echo "DOWN" > "$res_file"
+                            break
+                            ;;
+                    esac
+                done
+                rm -f "$tmp_ev" 2>/dev/null
+            ) &
+            wpids="$wpids $!"
+        done
+
+        local step_sleep="0.2"
+        local max_ticks=$((wait_sec * 5))
+        if ! sleep 0.1 2>/dev/null; then
+            step_sleep="1"
+            max_ticks="$wait_sec"
+        fi
+
+        local tick=0
+        while [ ! -f "$res_file" ]; do
+            if [ "$wait_sec" -gt 0 ] && [ "$tick" -ge "$max_ticks" ]; then
+                break
+            fi
+            sleep "$step_sleep"
+            tick=$((tick + 1))
+        done
+
+        if [ -f "$pid_file" ]; then
+            local gp
+            while read -r gp; do
+                [ -n "$gp" ] && kill "$gp" 2>/dev/null
+            done < "$pid_file"
+        fi
+        local wp
+        for wp in $wpids; do
+            kill "$wp" 2>/dev/null
+        done
+        wait $wpids 2>/dev/null
+        rm -f "$pid_file" "$state_dir"/.volkey_ev_* 2>/dev/null
+    else
+        local now_ts end_ts rem line
+        now_ts="$(date +%s 2>/dev/null)"
+        case "$now_ts" in ''|*[!0-9]*) now_ts=0 ;; esac
+        end_ts=$((now_ts + wait_sec))
+        while :; do
+            if [ "$wait_sec" -gt 0 ]; then
+                now_ts="$(date +%s 2>/dev/null)"
+                case "$now_ts" in ''|*[!0-9]*) now_ts=$end_ts ;; esac
+                rem=$((end_ts - now_ts))
+                [ "$rem" -le 0 ] && break
+                if command -v timeout >/dev/null 2>&1; then
+                    line="$(timeout "$rem" getevent -lqc 1 2>/dev/null)"
+                else
+                    line="$(getevent -lqc 1 2>/dev/null)"
+                fi
+            else
+                line="$(getevent -lqc 1 2>/dev/null)"
+            fi
+            [ -z "$line" ] && break
+            case "$line" in
+                *KEY_VOLUMEUP*DOWN*)   echo "UP" > "$res_file"; break ;;
+                *KEY_VOLUMEDOWN*DOWN*) echo "DOWN" > "$res_file"; break ;;
+            esac
+        done
+    fi
+
+    local result=""
+    [ -f "$res_file" ] && result="$(cat "$res_file" 2>/dev/null | tr -d '\r\n')"
+    rm -f "$res_file" 2>/dev/null
+
+    case "$result" in
+        UP)   return 0 ;;
+        DOWN) return 1 ;;
+        *)    return 2 ;;
+    esac
 }
 
 # 生成/同步模块挂载文件
@@ -488,6 +804,23 @@ aod_prepare_files() {
         use_rro="1"
     fi
 
+    local hide_dots="0"
+    if [ -f "$state_dir/hide_prox_dots" ]; then
+        hide_dots="$(cat "$state_dir/hide_prox_dots" 2>/dev/null | tr -d '\r\n')"
+    fi
+    [ "$hide_dots" = "1" ] || hide_dots="0"
+
+    local src_nonui=""
+    local nonui_hash=""
+    local nonui_applied="0"
+    if [ "$hide_dots" = "1" ]; then
+        src_nonui="$(aod_find_nonui_json)"
+        if [ -z "$src_nonui" ]; then
+            aod_log "未找到高通 oem_nonui.json，自动关闭隐藏小白点选项"
+            hide_dots="0"
+        fi
+    fi
+
     local src_hash="REBUILD_ON_BOOT"
     if [ "$already_patched" = "0" ]; then
         src_hash="$(aod_calc_hash "$src_xml")"
@@ -515,6 +848,36 @@ aod_prepare_files() {
         chmod 0644 "$dst_rro" 2>/dev/null
     fi
 
+    if [ "$hide_dots" = "1" ] && [ -n "$src_nonui" ]; then
+        aod_backup_nonui_persist "$moddir"
+        local nonui_already_patched="0"
+        local bump_ver="1"
+        if aod_nonui_is_disabled "$src_nonui"; then
+            nonui_already_patched="1"
+            bump_ver="0"
+            nonui_hash="REBUILD_ON_BOOT"
+            aod_log "检测到 $src_nonui 当前已为 use_prox=0，保持 ver 并在下次开机前重新校对原机哈希"
+        else
+            nonui_hash="$(aod_calc_hash "$src_nonui")"
+        fi
+
+        local nonui_rel dst_nonui
+        if aod_nonui_needs_bind_mount "$src_nonui" "$strategy"; then
+            nonui_rel=".payload${src_nonui}"
+        else
+            nonui_rel="$(aod_target_rel_path "$src_nonui" "$strategy")"
+        fi
+        dst_nonui="$moddir/$nonui_rel"
+        if aod_patch_nonui_json "$src_nonui" "$dst_nonui" "$bump_ver"; then
+            nonui_applied="1"
+        else
+            aod_log "警告: 修补 $src_nonui 失败，已自动降级为原厂默认传感器配置"
+            hide_dots="0"
+            src_nonui=""
+            nonui_hash=""
+        fi
+    fi
+
     aod_fix_dir_perms "$moddir"
     aod_sync_partition_symlinks "$moddir" "$strategy"
 
@@ -524,6 +887,9 @@ aod_prepare_files() {
     printf '%s\n' "$meta_id" > "$state_dir/meta_id"
     printf '%s\n' "$is_fold" > "$state_dir/is_fold"
     printf '%s\n' "$use_rro" > "$state_dir/use_rro"
+    printf '%s\n' "$hide_dots" > "$state_dir/hide_prox_dots"
+    printf '%s\n' "$src_nonui" > "$state_dir/src_nonui"
+    printf '%s\n' "$nonui_hash" > "$state_dir/orig_nonui.sha256"
     printf '%s\n' "$dev" > "$state_dir/device"
 
     AOD_RESULT_DEV="$dev"
@@ -535,8 +901,10 @@ aod_prepare_files() {
     AOD_RESULT_STRATEGY_DESC="$(aod_format_strategy_desc "$strategy" "$meta_name")"
     AOD_RESULT_FOLD="$is_fold"
     AOD_RESULT_RRO="$use_rro"
+    AOD_RESULT_HIDE_DOTS="$nonui_applied"
+    AOD_RESULT_NONUI="$src_nonui"
 
-    aod_log "准备完成: dev=$dev root=$root_mgr meta=$meta_name($meta_id) strategy=$strategy xml=$src_xml fold=$is_fold rro=$use_rro"
+    aod_log "准备完成: dev=$dev root=$root_mgr meta=$meta_name($meta_id) strategy=$strategy xml=$src_xml fold=$is_fold rro=$use_rro hide_dots=$nonui_applied"
     return 0
 }
 

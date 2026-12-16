@@ -8,6 +8,12 @@ SKIPUNZIP=0
 AOD_LOG_FILE="$MODPATH/.state/install.log"
 mkdir -p "$MODPATH/.state" 2>/dev/null
 
+# 覆盖升级时继承旧版保存的原厂 QSH 传感器缓存备份，防止原厂备份丢失
+OLD_MODDIR="/data/adb/modules/hyperos-aod-helper"
+if [ -f "$OLD_MODDIR/.state/oem_nonui.feature.bak" ] && [ ! -f "$MODPATH/.state/oem_nonui.feature.bak" ]; then
+    cp -f "$OLD_MODDIR/.state/oem_nonui.feature.bak" "$MODPATH/.state/oem_nonui.feature.bak" 2>/dev/null
+fi
+
 ui_print "****************************************"
 ui_print "  HyperOS AOD Helper"
 ui_print "  Author: GloamingCity"
@@ -15,8 +21,83 @@ ui_print "****************************************"
 
 ui_print "- 正在检测设备环境与原机配置..."
 
+# 先完成基础兼容性预检，不支持的机型（如 LCD）直接中止，无需让用户按键选择
+PRE_DEV="$(aod_get_device)"
+if [ -z "$PRE_DEV" ]; then
+    abort "安装中止: 无法读取设备代号 (ro.product.device)"
+fi
+PRE_XML="$(aod_find_device_feature_xml "$PRE_DEV")"
+if [ -z "$PRE_XML" ]; then
+    abort "安装中止: 未找到设备特征配置 (${PRE_DEV}.xml)，非小米/HyperOS 机型？"
+fi
+PRE_ERR="$(aod_check_basic_support "$PRE_XML")"
+if [ $? -ne 0 ]; then
+    ui_print "! 兼容性预检未通过: $PRE_ERR"
+    ui_print "! 为防止系统异常，已中止安装。"
+    abort "安装中止: $PRE_ERR"
+fi
+
+# 高通 QSH 机型交互选择：是否隐藏全屏AOD下前摄下方的双闪烁小白点
+HIDE_DOTS="0"
+NONUI_JSON="$(aod_find_nonui_json)"
+if [ -n "$NONUI_JSON" ]; then
+    ui_print "----------------------------------------"
+    ui_print " [可选功能] 全屏AOD「前摄下方双小白点」处理"
+    ui_print "----------------------------------------"
+    ui_print " 说明：部分 LTPS 机型开启全屏AOD后，靠近直视"
+    ui_print " 前摄下方可见 2 个极小的白色光点微弱闪烁。"
+    ui_print " 这是屏下红外接近传感器的正常测距光脉冲，"
+    ui_print " 不会烧屏、不伤屏幕与传感器，也不增加额外耗电"
+    ui_print " （默认局部息屏下它本来也在以同样频率工作，"
+    ui_print " 只是纯黑像素熄灭时不显现，正常使用距离很难察觉）。"
+    ui_print ""
+    ui_print " 请按音量键选择方案："
+    ui_print ""
+    ui_print " 【音量 + 键】保持原厂默认（推荐）"
+    ui_print "   - 满血防误触：倒扣、放口袋、正面盖物均瞬间黑屏"
+    ui_print "   - 视觉观感：前摄下方有红外闪烁小白点，不仔细看看不出来"
+    ui_print "   - 安全性：无任何负面影响，不伤屏幕，原厂预期现象"
+    ui_print "   - 隐藏技巧：若锁屏壁纸顶部（前摄下方）为纯黑色，也可无副作用消除小白点"
+    ui_print ""
+    ui_print " 【音量 - 键】隐藏闪烁小白点（息屏时屏下红外接近传感器不被调用，全屏、局部、纯黑息屏均生效）"
+    ui_print "   - 视觉观感：前摄下方 2 个闪烁小白点彻底消失"
+    ui_print "   - 已知副作用（防误触变弱）："
+    ui_print "     1. 倒扣桌面：延迟约 5 秒才完全黑屏"
+    ui_print "     2. 放入口袋：延迟约 5 秒黑屏或无法彻底黑屏，且可能误触指纹"
+    ui_print "     3. 正面盖物：无法彻底黑屏，仅降至2nit极暗"
+    ui_print ""
+    ui_print " >>> 请按音量键：[音量+] 原厂默认  /  [音量-] 隐藏小白点 ..."
+
+    aod_wait_volume_key 0 "$MODPATH/.state"
+    KEY_RC=$?
+    case "$KEY_RC" in
+        0)
+            HIDE_DOTS="0"
+            ui_print " >>> 已选择【音量 +】：保持原厂默认（保留满血红外防误触）"
+            ;;
+        1)
+            HIDE_DOTS="1"
+            ui_print " >>> 已选择【音量 -】：隐藏闪烁小白点（关闭 NonUi 红外辅助）"
+            ;;
+        *)
+            HIDE_DOTS="0"
+            ui_print " >>> 未能读取音量键事件，已默认选择：保持原厂默认"
+            ;;
+    esac
+    ui_print "----------------------------------------"
+else
+    ui_print "- 息屏光点选项: 当前机型无高通 NonUi 红外配置，已自动跳过"
+fi
+
+printf '%s\n' "$HIDE_DOTS" > "$MODPATH/.state/hide_prox_dots"
+
+# 若用户选择保持/切回原厂默认，立即还原可能残留的 QSH persist 缓存
+if [ "$HIDE_DOTS" = "0" ]; then
+    aod_restore_nonui_persist "$MODPATH"
+fi
+
 if ! aod_prepare_files "$MODPATH"; then
-    ui_print "! 兼容性预检未通过: $AOD_LAST_ERR"
+    ui_print "! 生成模块配置失败: $AOD_LAST_ERR"
     ui_print "! 为防止系统异常，已中止安装。"
     abort "安装中止: $AOD_LAST_ERR"
 fi
@@ -32,12 +113,17 @@ if [ "$AOD_RESULT_STRATEGY" = "self_mount" ]; then
 fi
 
 if [ "$AOD_RESULT_FOLD" = "1" ]; then
-    ui_print "- 折叠屏兼容: 已启用 (同步解锁内屏全屏息屏)"
+    ui_print "- 折叠屏兼容: 已启用 (同步解锁内屏全屏AOD)"
 fi
 if [ "$AOD_RESULT_RRO" = "1" ]; then
     ui_print "- 低算力兼容包 (RRO): 已自动启用"
 else
     ui_print "- 低算力兼容包 (RRO): 当前机型无需启用，已跳过"
+fi
+if [ "$AOD_RESULT_HIDE_DOTS" = "1" ]; then
+    ui_print "- 息屏光点策略: 已启用隐藏 (use_prox=0，随时可重刷选音量+或卸载还原)"
+elif [ -n "$NONUI_JSON" ]; then
+    ui_print "- 息屏光点策略: 原厂默认 (保留满血红外防误触)"
 fi
 ui_print "- LTPS 时长限制解锁: ro.vendor.mi_sf.ltps.support=false"
 
@@ -45,6 +131,7 @@ aod_set_description "$MODPATH" "$AOD_BASE_DESC"
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 chmod 0755 "$MODPATH/common.sh" "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/boot-completed.sh" "$MODPATH/uninstall.sh" "$MODPATH/action.sh" 2>/dev/null
+aod_fix_dir_perms "$MODPATH"
 
 ui_print "- 安装完成，请重启手机以生效！"
 ui_print "- 提示: 如使用超级壁纸请先切普通/景深锁屏壁纸，再前往「个性化 -> 息屏」开启。"
