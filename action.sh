@@ -179,6 +179,8 @@ if [ "$HIDE_DOTS" = "1" ]; then
     else
         echo " 息屏光点 : 已开启隐藏 -> ❌ oem_nonui.json 未挂载 (检查 /odm 挂载支持)"
     fi
+elif aod_is_ltpo_device; then
+    echo " 息屏光点 : 无需处理 (LTPO 机型物理无闪烁，保持原厂默认)"
 elif [ -n "$SRC_NONUI" ]; then
     if aod_nonui_persist_is_disabled; then
         echo " 息屏光点 : 原厂默认 -> ⚠️ QSH 缓存残留禁用状态，请重刷选【音量+】后重启"

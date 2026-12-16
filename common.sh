@@ -289,6 +289,36 @@ aod_is_fold_device() {
     return 1
 }
 
+# 精准判定当前设备是否为 LTPO 屏幕（兼容新旧 LTPO 机型，如 Xiaomi 13 Pro 等）
+aod_is_ltpo_device() {
+    # 1. 若设备树已明确标注 LTPS 背板，直接排除
+    local bp_file bp_val
+    for bp_file in $(find /proc/device-tree -maxdepth 6 -name "mi,dsi-panel-backplane-technology" 2>/dev/null); do
+        bp_val="$(tr -d '\0\r\n' < "$bp_file" 2>/dev/null)"
+        case "$bp_val" in
+            *LTPS*|*ltps*) return 1 ;;
+            *LTPO*|*ltpo*) return 0 ;;
+        esac
+    done
+
+    # 2. 新款 LTPO 机型原生属性
+    if [ "$(aod_get_prop ro.vendor.mi_sf.ltpo.support)" = "true" ]; then
+        return 0
+    fi
+
+    # 3. 兼容未写 ltpo.support 属性的旧款 LTPO 机型（如 nuwa：存在 ltpo.sync.tp 或设备树 ddic-min-framerate）
+    if [ "$(aod_get_prop ro.vendor.mi_sf.ltps.support)" != "true" ]; then
+        if [ -n "$(aod_get_prop ro.vendor.display.ltpo.sync.tp)" ]; then
+            return 0
+        fi
+        if [ -n "$(find /proc/device-tree -maxdepth 6 -name "mi,mdss-dsi-ddic-min-framerate" 2>/dev/null | head -n 1)" ]; then
+            return 0
+        fi
+    fi
+
+    return 1
+}
+
 aod_check_basic_support() {
     local xml_path="$1"
     if [ ! -f "$xml_path" ] || [ ! -s "$xml_path" ]; then

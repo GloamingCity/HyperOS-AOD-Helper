@@ -37,10 +37,26 @@ if [ $? -ne 0 ]; then
     abort "安装中止: $PRE_ERR"
 fi
 
-# 高通 QSH 机型交互选择：是否隐藏全屏AOD下前摄下方的双闪烁小白点
+# 高通 QSH 机型交互选择：LTPO 机型直接跳过；LTPS 高通 QSH 机型提供音量键选择；其余（如天玑）跳过并提示
 HIDE_DOTS="0"
+IS_LTPO="0"
+if aod_is_ltpo_device; then
+    IS_LTPO="1"
+fi
 NONUI_JSON="$(aod_find_nonui_json)"
-if [ -n "$NONUI_JSON" ]; then
+if [ "$IS_LTPO" = "1" ]; then
+    ui_print "----------------------------------------"
+    ui_print " [提示] 全屏AOD「前摄下方双小白点」说明"
+    ui_print "----------------------------------------"
+    ui_print " 说明：部分 LTPS 机型开启全屏AOD后，靠近直视"
+    ui_print " 前摄下方可能出现屏下红外接近传感器的微弱闪烁"
+    ui_print " 小白点（无任何负面影响，不伤屏幕，原厂预期现象）。"
+    ui_print ""
+    ui_print " 当前机型为 LTPO 机型，其 IGZO 背板物理上不受"
+    ui_print " 屏下红外光干扰，不会出现该闪烁小白点，已自动"
+    ui_print " 跳过音量键选择并保持原厂满血红外防误触。"
+    ui_print "----------------------------------------"
+elif [ -n "$NONUI_JSON" ]; then
     ui_print "----------------------------------------"
     ui_print " [可选功能] 全屏AOD「前摄下方双小白点」处理"
     ui_print "----------------------------------------"
@@ -139,6 +155,8 @@ else
 fi
 if [ "$AOD_RESULT_HIDE_DOTS" = "1" ]; then
     ui_print "- 息屏光点策略: 已启用隐藏 (use_prox=0，随时可重刷选音量+或卸载还原)"
+elif [ "$IS_LTPO" = "1" ]; then
+    ui_print "- 息屏光点策略: LTPO 机型物理无闪烁，已自动跳过"
 elif [ -n "$NONUI_JSON" ]; then
     ui_print "- 息屏光点策略: 原厂默认 (保留满血红外防误触)"
 fi

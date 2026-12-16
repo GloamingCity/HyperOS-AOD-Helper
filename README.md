@@ -27,8 +27,8 @@
 - **解除 LTPS 时长限制**
   - 通过 `system.prop` 设置 `ro.vendor.mi_sf.ltps.support=false`，解除部分 LTPS 机型对“始终显示”等显示时长模式的隐藏限制。
   - 保持克制：不伪装 `ro.vendor.mi_sf.ltpo.support`，不写入仅影响刷新率悬浮窗显示数值的“快乐表”属性（详见下方 [注意事项](#注意事项)）。
-- **刷入期音量键可选处理「前摄下方双闪烁小白点」（仅高通 QSH 机型支持）**
-  - 在包含高通 QSH `oem_nonui.json` 配置的机型上，刷入时可通过音量键自主选择**保持原厂默认（推荐）**或**隐藏闪烁小白点（`use_prox=0`）**；天玑等非高通 QSH 机型**不支持隐藏**（刷入时自动跳过并展示说明）。
+- **刷入期音量键可选处理「前摄下方双闪烁小白点」（仅 LTPS 高通 QSH 机型支持）**
+  - 在包含高通 QSH `oem_nonui.json` 配置的 LTPS 机型上，刷入时可通过音量键自主选择**保持原厂默认（推荐）**或**隐藏闪烁小白点（`use_prox=0`）**；LTPO 机型（物理无闪烁）及天玑等非高通 QSH 机型（不支持隐藏）刷入时自动跳过并展示对应说明。
   - 自动备份原厂 QSH persist 传感器缓存，并在切回原厂、触发防砖保护或卸载模块时自动无痕还原。详见下方 [特别说明](#特别说明全屏aod下前摄下方双闪烁小白点解析)。
 - **按需低算力兼容（内置无代码 RRO）**
   - 仅在检测到设备算力等级 `persist.sys.computilityV2.devicelevel < 4` 且当前 `MiuiSystemUI` 包含对应校验项时，才自动挂载内置纯资源 RRO 覆盖包；高算力机型或无该门槛的机型自动跳过，零额外开销。
@@ -45,7 +45,7 @@
 
 ## 理论适配范围
 
-- **系统要求**：搭载小米 **HyperOS** 且原厂支持基础息屏显示（`support_aod=true`）的 OLED LTPS 机型。
+- **系统要求**：搭载小米 **HyperOS** 且原厂支持基础息屏显示（`support_aod=true`）的 OLED LTPS 机型；同时兼容部分官方未开放全屏AOD的旧款 LTPO 机型（如 Xiaomi 13 Pro 等）。
 - **平台兼容**：理论同时兼容**高通骁龙**与**联发科天玑**（如 REDMI K80 Ultra / K60 Ultra 等）平台，支持直板与折叠屏设备。
 - **不适用机型**：原厂不支持基础息屏显示的 LCD 机型（安装期预检会自动拦截并中止刷入）。
 
@@ -83,7 +83,7 @@
 ## 安装与使用
 
 1. 前往 [Releases](https://github.com/GloamingCity/HyperOS-AOD-Helper/releases) 页面下载最新 `.zip` 模块包。
-2. 在 KernelSU / APatch / Magisk 管理器中刷入；若检测到高通 QSH `oem_nonui.json` 配置，刷入界面会提示按音量键选择息屏小白点处理方案（**音量 +：保持原厂默认 [推荐]** / **音量 -：隐藏小白点**），天玑机型不支持隐藏将自动跳过并给出说明，完成后重启手机。
+2. 在 KernelSU / APatch / Magisk 管理器中刷入；若检测到 LTPS 高通 QSH `oem_nonui.json` 配置，刷入界面会提示按音量键选择息屏小白点处理方案（**音量 +：保持原厂默认 [推荐]** / **音量 -：隐藏小白点**）；LTPO 机型与天玑机型将自动跳过并给出对应说明，完成后重启手机。
 3. **KernelSU / APatch 用户必看（挂载可见性）**：由于 KernelSU 默认对所有 `UID >= 10000` 应用开启「卸载模块」，而 HyperOS 中 `系统界面` 与 `壁纸` 均处于该 UID 区间，若使用非 NoMount 元模块（如 Magic Mount / Hybrid Mount / Mountify / meta-overlayfs）或自挂载模式，会导致它们无法读取模块挂载的配置（表现为 `full_aod_support=0`、`reason=16`）。**推荐使用 NoMount，或者在管理器中对 系统界面（com.android.systemui） 与 壁纸（com.miui.miwallpaper） 关闭「卸载模块」** 后重启（可在管理器超级用户页右上角勾选「显示系统应用」找到它们）。
 4. 若当前使用**超级壁纸**，请先切换为普通壁纸或景深锁屏壁纸（超级壁纸自带独立息屏逻辑）。
 5. 前往 **设置 -> 个性化 -> 息屏**，将息屏样式设为与锁屏一致，并将显示时间设为 **始终显示**。
@@ -93,7 +93,7 @@
 
 ## 注意事项
 
-- **刷新率与耗电**：受限于 LTPS 面板的物理背板特性，息屏 `DOZE_SUSPEND` 下面板由 DDIC 按出厂设定自刷新（通常为 30Hz），无法通过软件手段降至物理 1Hz，开启全屏AOD后待机耗电量会高于局部黑色息屏或真 LTPO 机型。
+- **刷新率与耗电**：受限于 LTPS 面板的物理背板特性，息屏 `DOZE_SUSPEND` 下面板由 DDIC 按出厂设定自刷新（通常为 30Hz），无法通过软件手段降至物理 1Hz，开启全屏AOD后待机耗电量会高于局部黑色息屏或真 LTPO 机型。对于官方未开放全屏AOD的旧款 LTPO 机型（如 Xiaomi 13 Pro 等），本模块同样不下发任何刷新率参数，息屏时由原厂驱动安全维持面板硬件下限刷新率，无闪烁风险。
 - **关于网传 `ro.vendor.mi_sf.aod_mode_ddic_refresh_rate=1` 实现“1Hz 全屏AOD”的辟谣（实为「快乐表」）**：
   - 社区常流传在 `system.prop` 中添加 `ro.vendor.mi_sf.aod_mode_ddic_refresh_rate=1` 后，开发者选项左上角刷新率悬浮窗在锁屏/息屏时显示为 `1`，便认为已为 LTPS 屏幕解锁了 1Hz 息屏刷新率。经在 **REDMI K100 Pro Max（`songyuan` / `SM8850` / `HyperOS 4.0.9.0`）** 上核查设备树、内核显示驱动与系统动态库，证实这只是纯粹的显示层「快乐表」：
     1. **硬件与设备树层（`/proc/device-tree`、`msm_drm.ko`）**：面板配置 `mdss_dsi_songyuan_42_0d_0a_dsc_cmd` 明确标注 `mi,dsi-panel-backplane-technology = "LTPS"`，原生 timing 仅含 `60 / 120 / 144 / 185Hz` 四档，没有任何 LTPO 面板的 `ddic-min-fps` 自降帧配置表。进入 `DOZE_SUSPEND` 后，SoC 休眠（仅每分钟整点唤醒一次刷新时间并重新下发 `DSI_CMD_SET_LP2`），屏幕由 DDIC 内部按出厂 LP 寄存器自刷新 GRAM（约 30Hz）。
