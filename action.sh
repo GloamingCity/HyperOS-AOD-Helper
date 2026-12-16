@@ -170,7 +170,7 @@ elif [ -n "$SRC_NONUI" ]; then
         echo " 息屏光点 : 原厂默认 (保留满血红外防误触)"
     fi
 else
-    echo " 息屏光点 : 不适用 (当前机型无高通 NonUi 红外配置)"
+    echo " 息屏光点 : 不支持隐藏 (非高通 QSH 架构/天玑机型，保持原厂默认)"
 fi
 
 echo ""
