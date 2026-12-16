@@ -544,20 +544,26 @@ aod_prepare_files() {
 aod_do_self_mount() {
     local moddir="$1"
     local state_dir="$moddir/.state"
-    local src_xml payload_xml use_rro rro_dir
+    local src_xml payload_xml use_rro rro_dir err_msg
 
     src_xml="$(cat "$state_dir/src_xml" 2>/dev/null)"
-    [ -n "$src_xml" ] || return 1
+    [ -n "$src_xml" ] || { aod_log "自挂载失败: src_xml 记录为空"; return 1; }
     payload_xml="$moddir/.payload$src_xml"
-    [ -f "$payload_xml" ] || return 1
+    [ -f "$payload_xml" ] || { aod_log "自挂载失败: 找不到 $payload_xml"; return 1; }
 
-    # 1. 单文件 bind mount 覆盖 device_features XML
+    # 1. 单文件 bind mount 覆盖 device_features XML（优先 -o bind，兼容 toybox 与 busybox）
     if ! grep -qF "$AOD_MARKER" "$src_xml" 2>/dev/null; then
+        chmod 0644 "$payload_xml" 2>/dev/null
         chcon u:object_r:system_file:s0 "$payload_xml" 2>/dev/null || true
-        if mount --bind "$payload_xml" "$src_xml" 2>/dev/null; then
-            aod_log "自挂载成功 (mount --bind): $src_xml"
+        err_msg="$(mount -o bind "$payload_xml" "$src_xml" 2>&1)"
+        if [ $? -ne 0 ] && command -v busybox >/dev/null 2>&1; then
+            err_msg="$(busybox mount -o bind "$payload_xml" "$src_xml" 2>&1)"
+        fi
+        if grep -qF "$AOD_MARKER" "$src_xml" 2>/dev/null; then
+            mount -o remount,ro,bind "$src_xml" 2>/dev/null || true
+            aod_log "自挂载成功 (bind): $src_xml"
         else
-            aod_log "自挂载失败 (mount --bind): $src_xml"
+            aod_log "自挂载失败 (bind): $src_xml -> ${err_msg:-unknown error}"
             return 1
         fi
     else
@@ -569,11 +575,16 @@ aod_do_self_mount() {
     rro_dir="$moddir/.payload/product/overlay"
     if [ "$use_rro" = "1" ] && [ -f "$rro_dir/$AOD_RRO_FILENAME" ]; then
         if [ ! -f "/product/overlay/$AOD_RRO_FILENAME" ]; then
+            chmod 0644 "$rro_dir/$AOD_RRO_FILENAME" 2>/dev/null
             chcon -R u:object_r:system_file:s0 "$rro_dir" 2>/dev/null || true
-            if mount -t overlay overlay -o "ro,lowerdir=${rro_dir}:/product/overlay" /product/overlay 2>/dev/null; then
+            err_msg="$(mount -t overlay overlay -o "ro,lowerdir=${rro_dir}:/product/overlay" /product/overlay 2>&1)"
+            if [ $? -ne 0 ] && command -v busybox >/dev/null 2>&1; then
+                err_msg="$(busybox mount -t overlay overlay -o "ro,lowerdir=${rro_dir}:/product/overlay" /product/overlay 2>&1)"
+            fi
+            if [ -f "/product/overlay/$AOD_RRO_FILENAME" ]; then
                 aod_log "自挂载 RRO 成功 (overlayfs): /product/overlay/$AOD_RRO_FILENAME"
             else
-                aod_log "警告: 无元模块环境下 overlayfs 挂载 RRO 失败，建议安装 NoMount 等元模块以启用低算力 RRO"
+                aod_log "警告: 无元模块下 RRO 叠挂失败 (${err_msg:-unsupported})，建议安装 NoMount 等元模块以启用低算力 RRO"
             fi
         fi
     fi
