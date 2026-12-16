@@ -13,7 +13,7 @@
 
 - **模块名称**：HyperOS AOD Helper
 - **模块 ID**：`hyperos-aod-helper`
-- **当前版本**：`v1.2.0`（`versionCode: 120`）
+- **当前版本**：`v1.2.1`（`versionCode: 121`）
 - **作者**：GloamingCity
 - **适用框架**：KernelSU、APatch、Magisk
 
@@ -34,10 +34,10 @@
   - 仅在检测到设备算力等级 `persist.sys.computilityV2.devicelevel < 4` 且当前 `MiuiSystemUI` 包含对应校验项时，才自动挂载内置纯资源 RRO 覆盖包；高算力机型或无该门槛的机型自动跳过，零额外开销。
 - **全主流元模块优先 + 无元模块自挂载兜底 + OTA 自动同步**
   - **元模块优先**：自动识别当前挂载环境并按对应规范生成目录与分区软链，完整适配 **NoMount**（独立分区根路径 VFS 重定向）、**Hybrid Mount**、**Mountify**、**Magic Mount（`meta-magic_mount-rs` / `meta-mm`）**、**meta-overlayfs** 以及 **Magisk** 原生挂载（对缺少 `/system/odm` 软链的 Magisk 环境自动提供 `/odm` 单文件 bind 兜底）。
-  - **无元模块自挂载兜底**：在 KernelSU / APatch 下若未安装元模块或元模块被禁用，模块自动切换为安全自挂载模式（`mount --bind` 覆盖目标 XML 与可选传感器配置，低算力 RRO 尝试只读 OverlayFS 叠加），并在刷入日志中明确提示当前走元模块还是自挂载（如需更好隐藏效果推荐搭配 **NoMount**）。
+  - **无元模块自挂载兜底**：在 KernelSU / APatch 下若未安装元模块或元模块被禁用，模块自动切换为安全自挂载模式（`mount --bind` 覆盖目标 XML 与可选传感器配置，低算力 RRO 尝试只读 OverlayFS 叠加），并在刷入日志中明确提示当前走元模块还是自挂载。
   - **OTA 自动同步**：每次开机在挂载前自动校验原机 `device_features` XML 及传感器配置哈希与挂载环境变化，系统升级或切换元模块后自动重新生成配置。
 - **一键诊断报告（管理器「执行」按钮）**
-  - 支持在 KernelSU / APatch / Magisk 模块列表点击 **「执行 / 操作」** 按钮，一屏输出设备型号、芯片算力、元模块与挂载方式、XML / RRO / 息屏光点配置实际生效校验、系统全屏AOD实时开关/禁用原因/锁屏壁纸类型以及最近运行日志，方便直接截图反馈排查问题。
+  - 支持在 KernelSU / APatch / Magisk 模块列表点击 **「执行 / 操作」** 按钮，一屏输出设备型号、芯片算力、元模块与挂载方式、XML 与 `系统界面 / 壁纸` 进程级可见性核验、RRO 覆盖包实际查值、息屏光点配置状态、系统全屏AOD实时开关/禁用原因/锁屏壁纸类型以及最近运行日志，方便直接截图反馈排查问题。
 - **开机缓存预热**
   - 开机完成后在后台无感预读 `MIUIAod` 组件文件至系统内存缓存，减轻首次锁屏冷加载读盘开销。
 
@@ -71,9 +71,9 @@
 模块内 `assets/FullAodCompatOverlay.apk` 为 Android 原生静态资源覆盖包（**零 Java 代码、无桌面图标、无需 LSPosed 或勾选作用域**），仅包含对 `com.android.systemui` 布尔资源 `config_support_aod_feature_for_device=true` 的单行覆写，完整源码位于本仓库 [rro_src/](rro_src/) 目录可供核验。
 
 - **包名**：`io.github.hyperos.aod.helper`
-- **版本**：`1.2.0`（`versionCode: 120`）
+- **版本**：`1.2.1`（`versionCode: 121`）
 - **SDK 范围**：`minSdk 31` / `targetSdk 37`（Android 17）
-- **APK SHA-256**：`e9bd2c35b0cf93504bfe003fc9028dc9022013a8ca5dee9a96e22060c147d493`
+- **APK SHA-256**：`64ad78bdfda38425723269acdee32dea905f1e73d903588283773db5cc5c7cc0`
 - **签名证书 DN**：`CN=HyperOS AOD Helper, OU=RRO, O=GloamingCity, L=CN, ST=CN, C=CN`
 - **签名证书 SHA-256 指纹**：`e1b23325710dd2b855afae31d946f0e3e245088da0bea0b4c9884abd728de26c`
 - **签名证书 SHA-1 指纹**：`90e871d6a93ec3d6889ff4c4192beffbf754d4dc`
@@ -84,9 +84,10 @@
 
 1. 前往 [Releases](https://github.com/GloamingCity/HyperOS-AOD-Helper/releases) 页面下载最新 `.zip` 模块包。
 2. 在 KernelSU / APatch / Magisk 管理器中刷入；若检测到高通 QSH `oem_nonui.json` 配置，刷入界面会提示按音量键选择息屏小白点处理方案（**音量 +：保持原厂默认 [推荐]** / **音量 -：隐藏小白点**），天玑机型不支持隐藏将自动跳过并给出说明，完成后重启手机。
-3. 若当前使用**超级壁纸**，请先切换为普通壁纸或景深锁屏壁纸（超级壁纸自带独立息屏逻辑）。
-4. 前往 **设置 -> 个性化 -> 息屏**，将息屏样式设为与锁屏一致，并将显示时间设为 **始终显示**。
-5. **切换或还原光点选项**：若刷入时选了「隐藏小白点」，后续想恢复原厂红外防误触，请**重新刷入本模块并按音量 +**（或直接卸载模块）再重启；仅在管理器内把模块开关切为停用不会清除高通 QSH 的持久化缓存。
+3. **KernelSU / APatch 用户必看（挂载可见性）**：由于 KernelSU 默认对所有 `UID >= 10000` 应用开启「卸载模块」，而 HyperOS 中 `系统界面` 与 `壁纸` 均处于该 UID 区间，若使用非 NoMount 元模块（如 Magic Mount / Hybrid Mount / Mountify / meta-overlayfs）或自挂载模式，会导致它们无法读取模块挂载的配置（表现为 `full_aod_support=0`、`reason=16`）。**推荐使用 NoMount，或者在管理器中对 系统界面（com.android.systemui） 与 壁纸（com.miui.miwallpaper） 关闭「卸载模块」** 后重启（可在管理器超级用户页右上角勾选「显示系统应用」找到它们）。
+4. 若当前使用**超级壁纸**，请先切换为普通壁纸或景深锁屏壁纸（超级壁纸自带独立息屏逻辑）。
+5. 前往 **设置 -> 个性化 -> 息屏**，将息屏样式设为与锁屏一致，并将显示时间设为 **始终显示**。
+6. **切换或还原光点选项**：若刷入时选了「隐藏小白点」，后续想恢复原厂红外防误触，请**重新刷入本模块并按音量 +**（或直接卸载模块）再重启；仅在管理器内把模块开关切为停用不会清除高通 QSH 的持久化缓存。
 
 ---
 

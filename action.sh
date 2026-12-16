@@ -119,6 +119,21 @@ else
     echo " XML生效  : ❌ 目标文件不可读或不存在"
 fi
 
+aod_verify_proc_xml_active "$MODDIR" "com.android.systemui"
+SYSUI_VIS=$?
+aod_verify_proc_xml_active "$MODDIR" "com.miui.miwallpaper"
+WP_VIS=$?
+if [ "$SYSUI_VIS" = "0" ] && [ "$WP_VIS" = "0" ]; then
+    echo " 进程可见 : ✅ 系统界面 & 壁纸 均已读取模块配置"
+elif [ "$SYSUI_VIS" = "1" ] || [ "$WP_VIS" = "1" ]; then
+    S_TAG="正常"; [ "$SYSUI_VIS" = "1" ] && S_TAG="被卸载"; [ "$SYSUI_VIS" = "2" ] && S_TAG="未运行"
+    W_TAG="正常"; [ "$WP_VIS" = "1" ] && W_TAG="被卸载"; [ "$WP_VIS" = "2" ] && W_TAG="未运行"
+    echo " 进程可见 : ❌ 已被「卸载模块」拦截！(系统界面=${S_TAG} | 壁纸=${W_TAG})"
+    echo " 修复建议 : 推荐使用 NoMount，或者在管理器中对 系统界面（com.android.systemui） 与 壁纸（com.miui.miwallpaper） 关闭「卸载模块」后重启"
+elif [ "$SYSUI_VIS" = "0" ]; then
+    echo " 进程可见 : ✅ 系统界面已读取 (壁纸进程暂未运行)"
+fi
+
 if [ "$CUR_STRATEGY" = "meta_root" ] && [ -x "/data/adb/modules/nomount/bin/nm" ]; then
     NM_CNT="$(/data/adb/modules/nomount/bin/nm list 2>/dev/null | grep -c "hyperos-aod-helper" 2>/dev/null)"
     echo " NoMount  : 已注入规则 ${NM_CNT:-0} 条"
@@ -141,10 +156,11 @@ if [ "$IS_FOLD" = "1" ]; then
 fi
 if [ "$USE_RRO" = "1" ]; then
     RRO_LINE="$(cmd overlay list com.android.systemui 2>/dev/null | grep "$AOD_RRO_PKG" | head -n 1)"
+    RRO_VAL="$(cmd overlay lookup com.android.systemui com.android.systemui:bool/config_support_aod_feature_for_device 2>/dev/null | tail -n 1 | tr -d '\r\n')"
     if [ -n "$RRO_LINE" ]; then
-        echo " RRO兼容包: 已启用 -> ${RRO_LINE}"
+        echo " RRO兼容包: 已启用 -> ${RRO_LINE}${RRO_VAL:+ | 查值=${RRO_VAL}}"
     else
-        echo " RRO兼容包: ⚠️ 已部署但系统未列出 ${AOD_RRO_PKG}"
+        echo " RRO兼容包: ⚠️ 已部署但系统未列出 ${AOD_RRO_PKG}${RRO_VAL:+ (查值=${RRO_VAL})}"
     fi
 else
     echo " RRO兼容包: 未启用 (当前机型无需启用)"

@@ -959,7 +959,45 @@ aod_do_self_mount() {
     return 0
 }
 
-# 校验运行态 XML 是否已真正生效
+# 校验目标进程自身挂载命名空间内是否能看到已注入的 XML
+# 返回: 0=进程内可见且已注入, 1=进程内未看到注入(疑似被卸载模块拦截), 2=进程未运行或无法读取
+aod_verify_proc_xml_active() {
+    local moddir="$1"
+    local pkg="$2"
+    local src_xml pid
+
+    src_xml="$(cat "$moddir/.state/src_xml" 2>/dev/null)"
+    if [ -z "$src_xml" ]; then
+        local dev
+        dev="$(aod_get_device)"
+        src_xml="$(aod_find_device_feature_xml "$dev")"
+    fi
+    [ -n "$src_xml" ] || return 2
+
+    pid="$(pidof "$pkg" 2>/dev/null | awk '{print $1}')"
+    [ -n "$pid" ] || return 2
+
+    if command -v nsenter >/dev/null 2>&1; then
+        if ! nsenter -t "$pid" -m -- /system/bin/sh -c '[ -f "$1" ]' _ "$src_xml" 2>/dev/null; then
+            return 2
+        fi
+        if nsenter -t "$pid" -m -- grep -qF "$AOD_MARKER" "$src_xml" 2>/dev/null && \
+           nsenter -t "$pid" -m -- grep -q '<bool name="support_aod_fullscreen">true</bool>' "$src_xml" 2>/dev/null; then
+            return 0
+        fi
+        return 1
+    fi
+
+    local pfile="/proc/${pid}/root${src_xml}"
+    [ -f "$pfile" ] || return 2
+    if grep -qF "$AOD_MARKER" "$pfile" 2>/dev/null && \
+       grep -q '<bool name="support_aod_fullscreen">true</bool>' "$pfile" 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
+# 校验运行态 XML 是否已真正生效（先核验 Root 视角，再核验 SystemUI 进程视角）
 aod_verify_mounted_active() {
     local moddir="$1"
     local src_xml
@@ -970,7 +1008,17 @@ aod_verify_mounted_active() {
         src_xml="$(aod_find_device_feature_xml "$dev")"
     fi
     [ -f "$src_xml" ] || return 1
-    grep -qF "$AOD_MARKER" "$src_xml" 2>/dev/null && grep -q '<bool name="support_aod_fullscreen">true</bool>' "$src_xml" 2>/dev/null
+    if ! grep -qF "$AOD_MARKER" "$src_xml" 2>/dev/null || \
+       ! grep -q '<bool name="support_aod_fullscreen">true</bool>' "$src_xml" 2>/dev/null; then
+        return 1
+    fi
+
+    # 若 com.android.systemui 已运行，进一步确认未被 KSU/Zygisk 卸载模块拦截
+    aod_verify_proc_xml_active "$moddir" "com.android.systemui"
+    if [ $? -eq 1 ]; then
+        return 1
+    fi
+    return 0
 }
 
 aod_format_active_desc() {

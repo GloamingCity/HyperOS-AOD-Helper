@@ -122,7 +122,11 @@ ui_print "- 挂载方式: $AOD_RESULT_STRATEGY_DESC"
 
 if [ "$AOD_RESULT_STRATEGY" = "self_mount" ]; then
     ui_print "! 未检测到已启用的元模块，已自动切换为【模块自挂载兜底】模式"
-    ui_print "! 提示: 如需更好的隐藏效果与分区兼容性，建议刷入 NoMount 等元模块"
+fi
+
+if [ "$AOD_RESULT_STRATEGY" != "meta_root" ] && [ "$AOD_RESULT_ROOT" != "Magisk" ]; then
+    ui_print "! 重要提示: 当前未使用 NoMount，默认「卸载模块」可能拦截系统界面读取配置"
+    ui_print "! 推荐使用 NoMount，或者在管理器中对 系统界面（com.android.systemui） 与 壁纸（com.miui.miwallpaper） 关闭「卸载模块」"
 fi
 
 if [ "$AOD_RESULT_FOLD" = "1" ]; then
