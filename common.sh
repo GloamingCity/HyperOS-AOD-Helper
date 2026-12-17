@@ -6,7 +6,7 @@ AOD_MARKER="<!-- hyperos-aod-helper -->"
 AOD_RRO_FILENAME="FullAodCompatOverlay.apk"
 AOD_RRO_PKG="io.github.hyperos.aod.helper"
 AOD_NONUI_PERSIST="/mnt/vendor/persist/sensors/registry/registry/oem_nonui.json.oem_nonui.feature"
-AOD_BASE_DESC="✅ 为小米和 REDMI LTPS 及部分旧款 LTPO 机型解锁全屏AOD。"
+AOD_BASE_DESC="✅ 为小米和红米 LTPS 及部分旧款 LTPO 机型解锁全屏AOD。"
 AOD_FAILSAFE_DESC="❌ 已触发防砖保护并自动禁用。"
 AOD_UNMOUNTED_DESC="⚠️ 模块已启用但配置未生效，请点击「执行」查看诊断。"
 
