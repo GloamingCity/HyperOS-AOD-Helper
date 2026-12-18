@@ -37,6 +37,13 @@ if [ $? -ne 0 ]; then
     abort "安装中止: $PRE_ERR"
 fi
 
+aod_check_sf_fullscreen_support
+if [ $? -eq 1 ]; then
+    ui_print "! 兼容性预检未通过: $AOD_SF_UNSUPPORTED_ERR"
+    ui_print "! 为防止重启卡屏，已中止安装。"
+    abort "安装中止: $AOD_SF_UNSUPPORTED_ERR"
+fi
+
 # 高通 QSH 机型交互选择：LTPO 机型直接跳过；LTPS 高通 QSH 机型提供音量键选择；其余（如天玑）跳过并提示
 HIDE_DOTS="0"
 IS_LTPO="0"
@@ -109,10 +116,8 @@ else
     ui_print " 前摄下方可能出现屏下红外接近传感器的微弱闪烁"
     ui_print " 小白点（无任何负面影响，不伤屏幕，原厂预期现象）。"
     ui_print ""
-    ui_print " 当前机型未检测到高通 QSH 外部开关配置（如天玑"
-    ui_print " 平台走独立 SCP 签名固件，无外部开关文件），"
-    ui_print " 不支持通过模块隐藏该小白点，已自动跳过音量键选择"
-    ui_print " 并保持原厂满血红外防误触。"
+    ui_print " 当前机型不支持通过模块隐藏该小白点，已自动"
+    ui_print " 跳过音量键选择并保持原厂默认。"
     ui_print " - 隐藏技巧：若锁屏壁纸顶部（前摄下方）为纯黑色，"
     ui_print "   也可无副作用消除小白点。"
     ui_print "----------------------------------------"
@@ -150,6 +155,10 @@ if [ "$AOD_RESULT_FOLD" = "1" ]; then
 fi
 if [ "$AOD_RESULT_RRO" = "1" ]; then
     ui_print "- 低算力兼容包 (RRO): 已自动启用"
+    if [ "$AOD_RESULT_STRATEGY" = "self_mount" ] && aod_is_overlay_mount "/product/overlay"; then
+        ui_print "! 注意: 当前系统 /product/overlay 已被 mi_ext 叠挂，为防嵌套叠挂卡第一屏，自挂载模式下将跳过 RRO 叠挂"
+        ui_print "! 建议安装 Magic Mount 或 NoMount 等元模块以完整启用低算力 RRO"
+    fi
 else
     ui_print "- 低算力兼容包 (RRO): 当前机型无需启用，已跳过"
 fi
@@ -159,15 +168,20 @@ elif [ "$IS_LTPO" = "1" ]; then
     ui_print "- 息屏光点策略: LTPO 机型物理无闪烁，已自动跳过"
 elif [ -n "$NONUI_JSON" ]; then
     ui_print "- 息屏光点策略: 原厂默认 (保留满血红外防误触)"
+else
+    ui_print "- 息屏光点策略: 当前机型不支持隐藏，保持原厂默认"
 fi
-ui_print "- LTPS 时长限制解锁: ro.vendor.mi_sf.ltps.support=false"
+ui_print "- LTPS 时长限制解锁: 开机期动态设置 ro.vendor.mi_sf.ltps.support=false"
 
+rm -f "$MODPATH/.state/boot_pending" 2>/dev/null
 aod_set_description "$MODPATH" "$AOD_BASE_DESC"
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 chmod 0755 "$MODPATH/common.sh" "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/boot-completed.sh" "$MODPATH/uninstall.sh" "$MODPATH/action.sh" 2>/dev/null
 aod_fix_dir_perms "$MODPATH"
+sync 2>/dev/null || true
 
 ui_print "- 安装完成，请重启手机以生效！"
+ui_print "- 防砖提示: 本模块自带防砖，若卡第一屏或第二屏，请直接长按电源键强制重启一次即可自动禁用本模块进入系统，无需触发救砖停用所有模块；若重启后仍卡第一屏或第二屏，再触发救砖停用所有模块。"
 ui_print "- 提示: 如使用超级壁纸请先切普通/景深锁屏壁纸，再前往「个性化 -> 息屏」开启。"
 ui_print "- 反馈: 如遇异常可在模块列表点击「执行」按钮生成诊断报告并截图反馈。"

@@ -9,6 +9,7 @@ AOD_NONUI_PERSIST="/mnt/vendor/persist/sensors/registry/registry/oem_nonui.json.
 AOD_BASE_DESC="✅ 为小米和红米 LTPS 及部分旧款 LTPO 机型解锁全屏AOD。"
 AOD_FAILSAFE_DESC="❌ 已触发防砖保护并自动禁用。"
 AOD_UNMOUNTED_DESC="⚠️ 模块已启用但配置未生效，请点击「执行」查看诊断。"
+AOD_SF_UNSUPPORTED_ERR="当前系统底层未内置全屏AOD支持，请先升级至最新系统后重试。若升级后仍提示不支持，说明官方尚未为该机型下放底层支持，模块无法适配（已知天玑机型 HyperOS 3 不支持，需升级至 HyperOS 4）。"
 
 aod_log() {
     local ts
@@ -18,6 +19,177 @@ aod_log() {
 
 aod_get_prop() {
     getprop "$1" 2>/dev/null | tr -d '\r\n'
+}
+
+aod_resetprop() {
+    local key="$1"
+    local val="$2"
+    local rp=""
+    if command -v resetprop >/dev/null 2>&1; then
+        rp="$(command -v resetprop)"
+    elif [ -x "/data/adb/ksu/bin/resetprop" ]; then
+        rp="/data/adb/ksu/bin/resetprop"
+    elif [ -x "/data/adb/ap/bin/resetprop" ]; then
+        rp="/data/adb/ap/bin/resetprop"
+    elif command -v magisk >/dev/null 2>&1; then
+        magisk resetprop -n "$key" "$val" 2>/dev/null || magisk resetprop "$key" "$val" 2>/dev/null
+        return $?
+    fi
+    [ -n "$rp" ] || return 1
+    "$rp" -n "$key" "$val" 2>/dev/null || "$rp" "$key" "$val" 2>/dev/null
+}
+
+aod_get_boot_id() {
+    [ -r /proc/sys/kernel/random/boot_id ] && tr -d '\r\n' < /proc/sys/kernel/random/boot_id 2>/dev/null || true
+}
+
+aod_is_overlay_mount() {
+    local target="$1"
+    awk -v t="$target" '$2 == t && $3 == "overlay" { found=1; exit 0 } END { exit(found ? 0 : 1) }' /proc/mounts 2>/dev/null
+}
+
+# 定位小米 SurfaceFlinger 扩展库 libmisurfaceflinger.so
+aod_find_misurfaceflinger_lib() {
+    local lib
+    for lib in \
+        /system_ext/lib64/libmisurfaceflinger.so \
+        /system/lib64/libmisurfaceflinger.so \
+        /product/lib64/libmisurfaceflinger.so \
+        /system_ext/lib/libmisurfaceflinger.so \
+        /system/lib/libmisurfaceflinger.so; do
+        [ -f "$lib" ] && { printf '%s' "$lib"; return 0; }
+    done
+    return 1
+}
+
+# 检测系统底层 libmisurfaceflinger.so 是否内置全屏AOD支持
+# 返回: 0=已内置, 1=明确未内置(如天玑 HyperOS 3), 2=未找到该库(跳过拦截)
+aod_check_sf_fullscreen_support() {
+    local sf_lib
+    sf_lib="$(aod_find_misurfaceflinger_lib)" || return 2
+    if grep -qF "notifyKernelFullscreenAOD" "$sf_lib" 2>/dev/null || \
+       grep -qF "isFullScreenAOD" "$sf_lib" 2>/dev/null || \
+       grep -qF "FULL_SCREEN_AOD" "$sf_lib" 2>/dev/null || \
+       grep -qF "fullscreen AOD" "$sf_lib" 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
+# 原子写入开机防砖阶段标记并立即 sync 落盘（防止 F2FS nobarrier 断电丢缓存）
+aod_write_boot_stage() {
+    local state_dir="$1"
+    local stage="$2"
+    local strategy="$3"
+    local meta_name="$4"
+    local use_rro="$5"
+    local hide_dots="$6"
+    local bid tmp dst
+
+    mkdir -p "$state_dir" 2>/dev/null
+    bid="$(aod_get_boot_id)"
+    dst="$state_dir/boot_pending"
+    tmp="${dst}.tmp"
+    {
+        printf 'boot_id=%s\n' "$bid"
+        printf 'stage=%s\n' "$stage"
+        printf 'strategy=%s\n' "$strategy"
+        printf 'meta=%s\n' "$meta_name"
+        printf 'rro=%s\n' "$use_rro"
+        printf 'dots=%s\n' "$hide_dots"
+    } > "$tmp" 2>/dev/null && mv -f "$tmp" "$dst" 2>/dev/null
+    sync 2>/dev/null || true
+}
+
+# 更新已有 boot_pending 中的 stage 字段并立即 sync 落盘
+aod_update_boot_stage() {
+    local state_dir="$1"
+    local new_stage="$2"
+    local dst="$state_dir/boot_pending"
+    local tmp="${dst}.tmp"
+    [ -f "$dst" ] || return 0
+
+    if awk -v s="$new_stage" '
+        BEGIN { done=0 }
+        /^stage=/ { print "stage=" s; done=1; next }
+        { print }
+        END { if (!done) print "stage=" s }
+    ' "$dst" > "$tmp" 2>/dev/null && [ -s "$tmp" ]; then
+        mv -f "$tmp" "$dst" 2>/dev/null
+    else
+        rm -f "$tmp" 2>/dev/null
+    fi
+    sync 2>/dev/null || true
+}
+
+aod_read_kv() {
+    local file="$1"
+    local key="$2"
+    [ -f "$file" ] || return 1
+    awk -F= -v k="$key" '$1 == k { print substr($0, length(k) + 2); exit }' "$file" 2>/dev/null | tr -d '\r\n'
+}
+
+# 根据残留的 boot_pending 阶段标记生成带故障线索的模块描述（禁用态下管理器列表仍可见）
+aod_format_failsafe_desc() {
+    local pending_file="$1"
+    local stage strategy meta rro stage_txt mount_txt rro_txt
+
+    stage="$(aod_read_kv "$pending_file" "stage")"
+    strategy="$(aod_read_kv "$pending_file" "strategy")"
+    meta="$(aod_read_kv "$pending_file" "meta")"
+    rro="$(aod_read_kv "$pending_file" "rro")"
+
+    case "$stage" in
+        init|prepare)
+            stage_txt="配置同步阶段异常"
+            ;;
+        mount_xml)
+            stage_txt="XML自挂载阶段异常"
+            ;;
+        mount_rro)
+            stage_txt="RRO自挂载阶段异常"
+            ;;
+        mount_nonui)
+            stage_txt="传感器挂载阶段异常"
+            ;;
+        resetprop)
+            stage_txt="属性写入阶段异常"
+            ;;
+        post_fs_done)
+            stage_txt="疑似卡第一屏/挂载期"
+            ;;
+        late_start)
+            stage_txt="疑似卡第二屏/系统启动期"
+            ;;
+        *)
+            stage_txt="开机未完成"
+            ;;
+    esac
+
+    case "$strategy" in
+        magisk)
+            mount_txt="Magisk"
+            ;;
+        self_mount)
+            mount_txt="自挂载兜底"
+            ;;
+        meta_root|meta_system_link)
+            mount_txt="${meta:-元模块}"
+            ;;
+        *)
+            mount_txt="${meta:-未知}"
+            ;;
+    esac
+
+    if [ "$rro" = "1" ]; then
+        rro_txt="开"
+    elif [ "$rro" = "0" ]; then
+        rro_txt="关"
+    else
+        rro_txt="?"
+    fi
+
+    printf '❌ 已触发防砖保护并自动禁用（%s | 方式: %s | RRO=%s）。' "$stage_txt" "$mount_txt" "$rro_txt"
 }
 
 aod_get_device() {
@@ -951,6 +1123,7 @@ aod_do_self_mount() {
 
     # 1. 单文件 bind mount 覆盖 device_features XML（优先 -o bind，兼容 toybox 与 busybox）
     if ! grep -qF "$AOD_MARKER" "$src_xml" 2>/dev/null; then
+        aod_update_boot_stage "$state_dir" "mount_xml"
         chmod 0644 "$payload_xml" 2>/dev/null
         chcon u:object_r:system_file:s0 "$payload_xml" 2>/dev/null || true
         err_msg="$(mount -o bind "$payload_xml" "$src_xml" 2>&1)"
@@ -968,21 +1141,26 @@ aod_do_self_mount() {
         aod_log "目标 XML 已包含本模块标记，跳过重复自挂载"
     fi
 
-    # 2. 若启用了低算力 RRO 包，尝试通过只读 OverlayFS 叠加 /product/overlay
+    # 2. 若启用了低算力 RRO 包，先检查 /product/overlay 是否已被小米 mi_ext 叠挂为 OverlayFS
     use_rro="$(cat "$state_dir/use_rro" 2>/dev/null)"
     rro_dir="$moddir/.payload/product/overlay"
     if [ "$use_rro" = "1" ] && [ -f "$rro_dir/$AOD_RRO_FILENAME" ]; then
         if [ ! -f "/product/overlay/$AOD_RRO_FILENAME" ]; then
-            chmod 0644 "$rro_dir/$AOD_RRO_FILENAME" 2>/dev/null
-            chcon -R u:object_r:system_file:s0 "$rro_dir" 2>/dev/null || true
-            err_msg="$(mount -t overlay overlay -o "ro,lowerdir=${rro_dir}:/product/overlay" /product/overlay 2>&1)"
-            if [ $? -ne 0 ] && command -v busybox >/dev/null 2>&1; then
-                err_msg="$(busybox mount -t overlay overlay -o "ro,lowerdir=${rro_dir}:/product/overlay" /product/overlay 2>&1)"
-            fi
-            if [ -f "/product/overlay/$AOD_RRO_FILENAME" ]; then
-                aod_log "自挂载 RRO 成功 (overlayfs): /product/overlay/$AOD_RRO_FILENAME"
+            if aod_is_overlay_mount "/product/overlay"; then
+                aod_log "警告: 检测到 /product/overlay 已被系统 mi_ext 叠挂为 OverlayFS，为避免嵌套叠挂引发卡第一屏风险，自挂载模式已跳过 RRO 挂载（建议安装 Magic Mount 或 NoMount 等元模块）"
             else
-                aod_log "警告: 无元模块下 RRO 叠挂失败 (${err_msg:-unsupported})，建议安装 NoMount 等元模块以启用低算力 RRO"
+                aod_update_boot_stage "$state_dir" "mount_rro"
+                chmod 0644 "$rro_dir/$AOD_RRO_FILENAME" 2>/dev/null
+                chcon -R u:object_r:system_file:s0 "$rro_dir" 2>/dev/null || true
+                err_msg="$(mount -t overlay overlay -o "ro,lowerdir=${rro_dir}:/product/overlay" /product/overlay 2>&1)"
+                if [ $? -ne 0 ] && command -v busybox >/dev/null 2>&1; then
+                    err_msg="$(busybox mount -t overlay overlay -o "ro,lowerdir=${rro_dir}:/product/overlay" /product/overlay 2>&1)"
+                fi
+                if [ -f "/product/overlay/$AOD_RRO_FILENAME" ]; then
+                    aod_log "自挂载 RRO 成功 (overlayfs): /product/overlay/$AOD_RRO_FILENAME"
+                else
+                    aod_log "警告: 无元模块下 RRO 叠挂失败 (${err_msg:-unsupported})，建议安装 Magic Mount 或 NoMount 等元模块以启用低算力 RRO"
+                fi
             fi
         fi
     fi

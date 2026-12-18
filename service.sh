@@ -7,6 +7,11 @@ MODDIR="${0%/*}"
 STATE_DIR="$MODDIR/.state"
 AOD_LOG_FILE="$STATE_DIR/runtime.log"
 
+# 进入 late_start 说明已顺利越过第一屏/挂载阶段；立即更新阶段标记以区分第一屏与第二屏异常
+if [ -f "$STATE_DIR/boot_pending" ]; then
+    aod_update_boot_stage "$STATE_DIR" "late_start"
+fi
+
 # 等待系统开机完成（最多等待 180 秒，避免常驻阻塞）
 i=0
 while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ] && [ "$i" -lt 90 ]; do
@@ -17,6 +22,7 @@ done
 if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
     if [ -f "$STATE_DIR/boot_pending" ]; then
         rm -f "$STATE_DIR/boot_pending" 2>/dev/null
+        sync 2>/dev/null || true
         if aod_verify_mounted_active "$MODDIR"; then
             aod_set_description "$MODDIR" "$AOD_BASE_DESC"
             aod_prewarm_page_cache

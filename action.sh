@@ -64,6 +64,16 @@ if [ -n "$AOD_APK" ] && command -v unzip >/dev/null 2>&1; then
     fi
 fi
 
+aod_check_sf_fullscreen_support
+SF_CAP_RC=$?
+if [ "$SF_CAP_RC" = "0" ]; then
+    SF_CAP_DESC="✅ 已内置全屏AOD (libmisurfaceflinger)"
+elif [ "$SF_CAP_RC" = "1" ]; then
+    SF_CAP_DESC="❌ 未检测到全屏AOD底层支持"
+else
+    SF_CAP_DESC="ℹ️ 未定位到 libmisurfaceflinger.so"
+fi
+
 echo "========================================"
 echo " HyperOS AOD Helper 诊断报告 (${VER:-unknown})"
 echo " 时间: ${NOW:-unknown}"
@@ -83,6 +93,7 @@ fi
 echo " 芯片/算力: ${HW:-?} / ${SOC:-?} | computilityV2=${COMP_V2}"
 echo " 系统版本 : ${OS_VER:-?} (Android ${AND_VER:-?} / API ${SDK_VER:-?})"
 echo " 组件特征 : SysUI=${SYSUI_VER:-?}[rro=${SYSUI_RRO_CAP}] | Aod=${AOD_VER:-?}[full=${AOD_FULL_CAP}]"
+echo " 底层支持 : ${SF_CAP_DESC}"
 echo " Root/元模块: ${ROOT_MGR} | ${META_NAME} (${META_STAT})"
 echo " 挂载方式 : ${STRATEGY_DESC}"
 
@@ -159,6 +170,8 @@ if [ "$USE_RRO" = "1" ]; then
     RRO_VAL="$(cmd overlay lookup com.android.systemui com.android.systemui:bool/config_support_aod_feature_for_device 2>/dev/null | tail -n 1 | tr -d '\r\n')"
     if [ -n "$RRO_LINE" ]; then
         echo " RRO兼容包: 已启用 -> ${RRO_LINE}${RRO_VAL:+ | 查值=${RRO_VAL}}"
+    elif [ "$CUR_STRATEGY" = "self_mount" ] && aod_is_overlay_mount "/product/overlay"; then
+        echo " RRO兼容包: ⚠️ 自挂载已安全跳过 (因 /product/overlay 已被 mi_ext 叠挂，建议安装 Magic Mount 或 NoMount)"
     else
         echo " RRO兼容包: ⚠️ 已部署但系统未列出 ${AOD_RRO_PKG}${RRO_VAL:+ (查值=${RRO_VAL})}"
     fi
@@ -188,7 +201,7 @@ elif [ -n "$SRC_NONUI" ]; then
         echo " 息屏光点 : 原厂默认 (保留满血红外防误触)"
     fi
 else
-    echo " 息屏光点 : 不支持隐藏 (非高通 QSH 架构/天玑机型，保持原厂默认)"
+    echo " 息屏光点 : 不支持隐藏 (当前机型未开放外部开关，保持原厂默认)"
 fi
 
 echo ""
@@ -225,7 +238,8 @@ echo "[4. 防砖与运行日志 (最近5条)]"
 if [ -f "$MODDIR/disable" ]; then
     echo " 模块状态 : ❌ 已禁用 (disable 存在)"
 elif [ -f "$STATE_DIR/boot_pending" ]; then
-    echo " 模块状态 : ⚠️ 存在未清除的 boot_pending"
+    BP_STG="$(aod_read_kv "$STATE_DIR/boot_pending" "stage")"
+    echo " 模块状态 : ⚠️ 存在未清除的 boot_pending (stage=${BP_STG:-unknown})"
 else
     echo " 模块状态 : ✅ 正常"
 fi

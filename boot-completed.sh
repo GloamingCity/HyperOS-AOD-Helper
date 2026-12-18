@@ -8,6 +8,7 @@ STATE_DIR="$MODDIR/.state"
 AOD_LOG_FILE="$STATE_DIR/runtime.log"
 
 rm -f "$STATE_DIR/boot_pending" 2>/dev/null
+sync 2>/dev/null || true
 if aod_verify_mounted_active "$MODDIR"; then
     aod_set_description "$MODDIR" "$AOD_BASE_DESC"
     aod_prewarm_page_cache
