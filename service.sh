@@ -20,6 +20,13 @@ while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ] && [ "$i" -lt 90 ];
 done
 
 if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
+    if [ -f "$STATE_DIR/pending_mtk_lsp_install" ] && aod_is_mtk_device; then
+        if aod_install_mtk_lsp_apk "$MODDIR"; then
+            rm -f "$STATE_DIR/pending_mtk_lsp_install" 2>/dev/null
+            aod_log "service.sh 已在开机完成后自动补装天玑伴侣 LSPosed APK"
+        fi
+    fi
+
     if [ -f "$STATE_DIR/boot_pending" ]; then
         rm -f "$STATE_DIR/boot_pending" 2>/dev/null
         sync 2>/dev/null || true

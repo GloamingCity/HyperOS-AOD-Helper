@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.hyperos.aod.helper.mtk">
+
+    <application
+        android:allowBackup="false"
+        android:hasCode="true"
+        android:label="HyperOS AOD Helper (天玑伴侣)">
+
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="HyperOS AOD Helper 天玑伴侣：修复天玑全屏AOD捂黑睡死与10秒后亮度异常，并尝试兼容天玑 HyperOS 3。" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="82" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+    </application>
+</manifest>

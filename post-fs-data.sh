@@ -43,17 +43,22 @@ HIDE_DOTS="$(cat "$STATE_DIR/hide_prox_dots" 2>/dev/null | tr -d '\r\n')"
 
 aod_write_boot_stage "$STATE_DIR" "init" "$CUR_STRATEGY" "$CUR_META_NAME" "${LAST_RRO:-0}" "$HIDE_DOTS"
 
-# ---- 3. 启动期底层兼容性核验（拦截底层无全屏AOD支持的系统） ----
+# ---- 3. 启动期底层兼容性核验（拦截底层无全屏AOD支持的系统；天玑+LSPosed 伴侣放行由阶段防砖保底） ----
 aod_check_sf_fullscreen_support
 if [ $? -eq 1 ]; then
-    aod_log "启动期检测到 libmisurfaceflinger.so 未内置全屏AOD支持，触发防砖保护并自动禁用模块"
-    rm -f "$BOOT_PENDING" 2>/dev/null
-    aod_clear_mount_tree "$MODDIR"
-    aod_restore_nonui_persist "$MODDIR"
-    touch "$MODDIR/disable" 2>/dev/null
-    aod_set_description "$MODDIR" "❌ 已触发防砖保护并自动禁用（系统底层未内置全屏AOD支持）。"
-    sync 2>/dev/null || true
-    exit 0
+    MTK_BYPASS="$(cat "$STATE_DIR/mtk_sf_bypass" 2>/dev/null | tr -d '\r\n')"
+    if [ "$MTK_BYPASS" = "1" ] && aod_is_mtk_device && aod_has_lsposed; then
+        aod_log "启动期检测到天玑系统底层未内置全屏AOD接口（如 HyperOS 3），已检测到 LSPosed 环境，放行并交由天玑伴侣 Hook 接管"
+    else
+        aod_log "启动期检测到 libmisurfaceflinger.so 未内置全屏AOD支持，触发防砖保护并自动禁用模块"
+        rm -f "$BOOT_PENDING" 2>/dev/null
+        aod_clear_mount_tree "$MODDIR"
+        aod_restore_nonui_persist "$MODDIR"
+        touch "$MODDIR/disable" 2>/dev/null
+        aod_set_description "$MODDIR" "❌ 已触发防砖保护并自动禁用（系统底层未内置全屏AOD支持）。"
+        sync 2>/dev/null || true
+        exit 0
+    fi
 fi
 
 # ---- 4. 检查是否需要重新同步 (OTA 升级 / 元模块增删切换 / RRO 或光点选项变更 / 文件缺失) ----

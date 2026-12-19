@@ -5,7 +5,7 @@
 本模块开发由 Gemini 4 Neon 完成。
 
 > **测试声明**  
-> 本模块目前已在 **红米 K100 Pro Max（HyperOS 4.0.9.0）** 上完成实机测试，并有网友在 **红米 K90 Pro Max（HyperOS 4.0.8.0）** 上实测可用；其余机型（含**天玑平台 HyperOS 4 机型**及折叠屏机型）为基于系统机制的理论适配，刷入前请做好数据备份，欢迎在 Issue 中反馈机型适配情况。
+> 本模块目前已在 **红米 K100 Pro Max（HyperOS 4.0.9.0）** 上完成实机测试，并有网友在 **红米 K90 Pro Max（HyperOS 4.0.8.0）**、**红米 K70 Ultra（HyperOS 4）** 上实测成功解锁；其余机型（含**天玑平台 HyperOS 3/4 机型、红米 K60 Ultra 伴侣修复**及折叠屏机型）为基于系统机制的理论适配，刷入前请做好数据备份，欢迎在 Issue 中反馈机型适配情况。
 
 ---
 
@@ -13,7 +13,7 @@
 
 - **模块名称**：HyperOS AOD Helper
 - **模块 ID**：`hyperos-aod-helper`
-- **当前版本**：`v1.3.0`（`versionCode: 130`）
+- **当前版本**：`v1.4.0`（`versionCode: 140`）
 - **作者**：GloamingCity
 - **适用框架**：KernelSU、APatch、Magisk
 
@@ -21,9 +21,13 @@
 
 ## 核心功能
 
-- **原生解锁全屏AOD（零 Hook / 无需 LSPosed）**
+- **原生解锁全屏AOD（高通机型零 Hook / 无需 LSPosed）**
   - 动态基于本机原厂 `device_features/<device>.xml` 安全启用 `support_aod_fullscreen=true`（折叠屏机型自动同步启用内屏配置 `inner_screen_support_aod_fullscreen=true`）。
-  - 全屏AOD引擎、自动亮度策略、锁屏壁纸联动及内核显示状态全部由系统原生接管，不 Hook 任何系统进程，具备良好的跨版本稳定性。
+  - 高通平台（如红米 K100 Pro Max / K90 Pro Max / 小米 13 系列等）的全屏AOD引擎、无级自动亮度策略、锁屏壁纸联动及内核显示状态全部由系统原生接管，**完全跳过伴侣 APK 安装，无需 LSPosed**。
+- **联发科天玑专属内置 LSPosed 伴侣模块（仅天玑机型自动安装）**
+  - 刷入时自动识别芯片平台：高通机型完全跳过，**联发科天玑机型自动静默安装内置无桌面图标伴侣模块 `HyperOS AOD Helper (天玑伴侣)`**（若在 Recovery 刷入则在开机后自动补装）。
+  - **全天玑通用修复（勾选作用域：`系统框架`）**：动态 Hook 跳过全屏AOD状态向底层 `SurfaceFlinger` 下发，自动回落至天玑原厂完好支持的传统 mode 25 息屏亮度通路——同时解决天玑机型全屏AOD「捂黑熄灭后睡死不亮」与「锁屏约 10 秒后突然变暗且不随环境光变化」的问题，并尝试绕过天玑 **HyperOS 3** 底层缺失接口实现兼容（免手动反编译修改 `miui-services.jar`，系统 OTA 升级不砖）。
+  - **红米 K60 Ultra 专属防屏闪（勾选作用域：`系统界面`）**：内置严格的设备代号校验（`corot`），仅在红米 K60 Ultra 上将 `Display.STATE_DOZE_SUSPEND` 拦截改写为 `Display.STATE_DOZE`，消除息屏约 10 秒后进入低功耗面板模式引发的明显屏闪；非 K60 Ultra 的天玑机型（如 K70 Ultra / K80 Ultra）即使误勾 `系统界面` 也会自动跳过，不生效、不增加耗电。
 - **解除 LTPS 时长限制**
   - 在开机 `post-fs-data` 阶段通过防砖检查后，动态执行 `resetprop` 设置 `ro.vendor.mi_sf.ltps.support=false`，解除部分 LTPS 机型对“始终显示”等显示时长模式的隐藏限制（取代静态 `system.prop`，确保触发防砖保护时零属性改动）。
   - 保持克制：不伪装 `ro.vendor.mi_sf.ltpo.support`，不写入仅影响刷新率悬浮窗显示数值的“快乐表”属性（详见下方 [注意事项](#注意事项)）。
@@ -37,7 +41,7 @@
   - **无元模块自挂载兜底**：在 KernelSU / APatch 下若未安装元模块或元模块被禁用，模块自动切换为安全自挂载模式（`mount --bind` 覆盖目标 XML 与可选传感器配置；若系统 `/product/overlay` 已被小米 `mi_ext` 叠挂为 OverlayFS，为防嵌套叠挂引发卡第一屏风险会自动安全跳过 RRO 自挂载并提示安装元模块），并在刷入日志中明确提示当前走元模块还是自挂载。
   - **OTA 自动同步**：每次开机在挂载前自动校验原机 `device_features` XML 及传感器配置哈希与挂载环境变化，系统升级或切换元模块后自动重新生成配置。
 - **一键诊断报告（管理器「执行」按钮）**
-  - 支持在 KernelSU / APatch / Magisk 模块列表点击 **「执行 / 操作」** 按钮，一屏输出设备型号、芯片算力、底层 `libmisurfaceflinger.so` 全屏AOD支持状态、元模块与挂载方式、XML 与 `系统界面 / 壁纸` 进程级可见性核验、RRO 覆盖包实际查值、息屏光点配置状态、系统全屏AOD实时开关/禁用原因/锁屏壁纸类型以及最近运行日志，方便直接截图反馈排查问题。
+  - 支持在 KernelSU / APatch / Magisk 模块列表点击 **「执行 / 操作」** 按钮，一屏输出设备型号、芯片算力、底层 `libmisurfaceflinger.so` 全屏AOD支持状态、元模块与挂载方式、XML 与 `系统界面 / 壁纸` 进程级可见性核验、RRO 覆盖包实际查值、天玑伴侣与 LSPosed 检测状态（天玑机型）、息屏光点配置状态、系统全屏AOD实时开关/禁用原因/锁屏壁纸类型以及最近运行日志，方便直接截图反馈排查问题。
 - **开机缓存预热**
   - 开机完成后在后台无感预读 `MIUIAod` 组件文件至系统内存缓存，减轻首次锁屏冷加载读盘开销。
 
@@ -49,9 +53,12 @@
   - **关于底层支持的前提**：本模块通过原生配置开关解锁全屏AOD，前提是小米官方已在当前系统底层（`libmisurfaceflinger.so`）内置全屏AOD支持。刷入时模块会自动检测底层能力；若提示不支持，可先升级至当前机型最新版本系统后重试；若升级后仍不支持，则说明小米官方尚未为该机型下放底层支持，模块无法强行适配。
 - **平台兼容**：
   - **高通骁龙平台**：经核验 HyperOS 3（如小米 13 `OS3.0.310.0`）与 HyperOS 4 底层均已内置全屏AOD支持，理论均可适配。
-  - **联发科天玑平台**：经拆包核验，天玑 **HyperOS 3**（如红米 K60 Ultra `OS3.0.305.0`）底层 `libmisurfaceflinger.so` 完全未编译全屏AOD支持，强开会导致卡第二屏；**HyperOS 4**（如红米 K60 Ultra `OS4.0.3.0` / K70 Ultra `OS4.0.2.0` / K80 Ultra `OS4.0.4.0`）起底层已补齐完整全屏AOD支持。因此**天玑机型 HyperOS 3 无法适配，需升级至 HyperOS 4**。
+  - **联发科天玑平台**：
+    - **HyperOS 4**（如红米 K60 Ultra / K70 Ultra / K80 Ultra）：底层已补齐全屏AOD支持，可直接刷入解锁；由于天玑原厂面板驱动在低功耗态下不支持连续背光写入，需配合本模块自动安装的**天玑伴侣 LSPosed 模块**（勾选 `系统框架`）修复捂黑睡死与 10 秒后亮度异常（修复后息屏调光为高/低两档随环境光切换）。
+    - **HyperOS 3**（如红米 K60 Ultra `OS3.0.305.0` 等）：底层 `libmisurfaceflinger.so` 未内置全屏AOD接口，**必须先安装 LSPosed 框架**后才能刷入本模块，并按刷入提示在重启前启用天玑伴侣模块并勾选 `系统框架` 以绕过底层通知（理论兼容，实际表现因机型而异）。
+    - **红米 K60 Ultra 专项说明**：由于早期天玑平台与 C7 屏幕在 `DOZE_SUSPEND`（LP2）下的调光特性，息屏约 10 秒后可能出现明显屏闪；K60 Ultra 机主可在 LSPosed 中额外勾选 **`系统界面`** 启用专属防屏闪修复（会阻止屏幕进入深度低功耗挂起，**可能会明显增加全屏AOD待机耗电**，若更在意续航可不勾选 `系统界面`）。红米 K70 Ultra 经实测无此频闪问题，红米 K80 Ultra 理论上亦无此问题。
   - 支持直板与折叠屏设备。
-- **不适用机型（安装期自动拦截）**：原厂不支持基础息屏显示的 LCD 机型，以及系统底层未内置全屏AOD支持的 ROM（如天玑 HyperOS 3 及更早版本）。
+- **不适用机型（安装期自动拦截）**：原厂不支持基础息屏显示的 LCD 机型；系统底层未内置全屏AOD支持的高通/其他机型；以及未安装 LSPosed 框架的天玑 HyperOS 3 机型。
 
 ---
 
@@ -70,14 +77,32 @@
 
 ---
 
-## 内置 RRO 兼容包与签名校验
+## 内置 APK 组件与签名校验
 
-模块内 `assets/FullAodCompatOverlay.apk` 为 Android 原生静态资源覆盖包（**零 Java 代码、无桌面图标、无需 LSPosed 或勾选作用域**），仅包含对 `com.android.systemui` 布尔资源 `config_support_aod_feature_for_device=true` 的单行覆写，完整源码位于本仓库 [rro_src/](rro_src/) 目录可供核验。
+本模块内置的 APK 组件均采用同一发布证书签名，完整源码已开源在本仓库中可供核验：
+
+### 1. 低算力 RRO 兼容包（`assets/FullAodCompatOverlay.apk`）
+
+Android 原生静态资源覆盖包（**零 Java 代码、无桌面图标、无需 LSPosed 或勾选作用域**），仅在低算力机型（`computilityV2 < 4`）上按需挂载，用于覆写 `com.android.systemui` 的 `config_support_aod_feature_for_device=true`。源码位于 [rro_src/](rro_src/)。
 
 - **包名**：`io.github.hyperos.aod.helper`
-- **版本**：`1.3.0`（`versionCode: 130`）
+- **版本**：`1.4.0`（`versionCode: 140`）
 - **SDK 范围**：`minSdk 31` / `targetSdk 37`（Android 17）
-- **APK SHA-256**：`9d2c4f1d96cf9ce110871fa3331d10d4fe1734e3a3fab9b55f8b2be0db75aff8`
+- **APK SHA-256**：`dc1689efe8bfeb775531ed35f04920b3966f25bcaf18465c68e8cacc8ba2630f`
+
+### 2. 天玑伴侣 LSPosed 模块（按机型自动二选一安装）
+
+仅在**联发科天玑机型**刷入时自动静默安装（高通等其他机型完全跳过），**无桌面图标**，仅在 LSPosed 管理器中显示，源码位于 [mtk_lsp_src/](mtk_lsp_src/)。为避免非 K60 Ultra 机型被自动勾选多余作用域、同时让 K60 Ultra 机主无需手动取消隐藏系统应用，模块内置两份仅推荐作用域与简介不同的精确变体（包名、逻辑与签名完全一致）：
+
+- **展示名**：`HyperOS AOD Helper (天玑伴侣)`
+- **包名**：`io.github.hyperos.aod.helper.mtk`
+- **版本**：`1.4.0`（`versionCode: 140`）
+- **SDK 范围**：`minSdk 31` / `targetSdk 37`（Android 17）
+- **通用天玑版（`assets/MtkAodCompanion.apk`）**：推荐作用域仅含 `系统框架`（`android`），APK SHA-256：`96b488f903116c448903508408ae451cd97269d6b822a9716f8a24cc0929c802`
+- **红米 K60 Ultra 版（`assets/MtkAodCompanion_K60U.apk`）**：推荐作用域含 `系统框架`（`android`）与 `系统界面`（`com.android.systemui`），APK SHA-256：`4b5a3fcadcb605b117491df51ea88793814ea259050a74154c212a86f0e6c7ce`
+
+### 共同签名证书信息
+
 - **签名证书 DN**：`CN=HyperOS AOD Helper, OU=RRO, O=GloamingCity, L=CN, ST=CN, C=CN`
 - **签名证书 SHA-256 指纹**：`e1b23325710dd2b855afae31d946f0e3e245088da0bea0b4c9884abd728de26c`
 - **签名证书 SHA-1 指纹**：`90e871d6a93ec3d6889ff4c4192beffbf754d4dc`
@@ -87,11 +112,15 @@
 ## 安装与使用
 
 1. 前往 [Releases](https://github.com/GloamingCity/HyperOS-AOD-Helper/releases) 页面下载最新 `.zip` 模块包。
-2. 在 KernelSU / APatch / Magisk 管理器中刷入；若检测到可调 `oem_nonui.json` 配置，刷入界面会提示按音量键选择息屏小白点处理方案（**音量 +：保持原厂默认 [推荐]** / **音量 -：隐藏小白点**）；LTPO 机型与不支持隐藏的机型将自动跳过并给出对应说明，完成后重启手机。
+2. 在 KernelSU / APatch / Magisk 管理器中刷入：
+   - 若检测到可调 `oem_nonui.json` 配置（部分高通 LTPS 机型），刷入界面会提示按音量键选择息屏小白点处理方案（**音量 +：保持原厂默认 [推荐]** / **音量 -：隐藏小白点**）；LTPO 机型与不支持隐藏的机型将自动跳过并给出对应说明。
+   - **联发科天玑机型**：刷入时会自动静默安装对应推荐作用域的内置伴侣模块 **`HyperOS AOD Helper (天玑伴侣)`**。**切勿刷完直接重启**，请先打开 **LSPosed 管理器**启用该模块（推荐作用域会自动勾好：`系统框架`，红米 K60 Ultra 同步勾好 `系统界面`）后再手动重启手机——既可一次重启直接生效，也能避免天玑 HyperOS 3（底层无支持，未勾选必卡第二屏）及部分测试/移植版 HyperOS 4 首次重启卡第二屏。
+   - 高通机型刷入完成后直接重启手机即可，无需安装或配置 LSPosed。
 3. **KernelSU / APatch 用户必看（挂载可见性）**：由于 KernelSU 默认对所有 `UID >= 10000` 应用开启「卸载模块」，而 HyperOS 中 `系统界面` 与 `壁纸` 均处于该 UID 区间，若使用非 NoMount 元模块（如 Magic Mount / Hybrid Mount / Mountify / meta-overlayfs）或自挂载模式，会导致它们无法读取模块挂载的配置（表现为 `full_aod_support=0`、`reason=16`）。**推荐使用 NoMount，或者在管理器中对 系统界面（com.android.systemui） 与 壁纸（com.miui.miwallpaper） 关闭「卸载模块」** 后重启（可在管理器超级用户页右上角勾选「显示系统应用」找到它们）。
 4. 若当前使用**超级壁纸**，请先切换为普通壁纸或景深锁屏壁纸（超级壁纸自带独立息屏逻辑）。
 5. 前往 **设置 -> 个性化 -> 息屏**，将息屏样式设为与锁屏一致，并将显示时间设为 **始终显示**。
-6. **切换或还原光点选项**：若刷入时选了「隐藏小白点」，后续想恢复原厂红外防误触，请**重新刷入本模块并按音量 +**（或直接卸载模块）再重启；仅在管理器内把模块开关切为停用不会清除高通 QSH 的持久化缓存。
+6. **卸载说明**：在管理器中卸载本面具模块并重启即可还原全部系统配置与高通传感器缓存；天玑机型如不再需要伴侣模块，可在系统应用管理中顺手卸载 `HyperOS AOD Helper (天玑伴侣)`（或在 LSPosed 中关闭即可）。
+7. **切换或还原光点选项**：若刷入时选了「隐藏小白点」，后续想恢复原厂红外防误触，请**重新刷入本模块并按音量 +**（或直接卸载模块）再重启；仅在管理器内把模块开关切为停用不会清除高通 QSH 的持久化缓存。
 
 ---
 
@@ -155,6 +184,14 @@
 | 放入口袋（正放） / 正面盖物 | **瞬间黑屏**（`NonUi=2.0`） | **无法触发 `NonUi` 黑屏**（仅随环境变暗将全屏AOD降至约 2 nit 极暗亮度，正放口袋时同样可能误触指纹） |
 
 > **选型建议**：本模块自 `v1.2.0` 起将选择权完整交给用户。日常使用强烈建议刷入时按 **音量 + 保持原厂默认**，以保留完整的瞬间防误触体验；如果既想保留满血防误触又不想看到小白点，有一个**零副作用巧招**——换一张**顶部（前摄下方区域）为纯黑色**的锁屏壁纸，由于该处 OLED 像素处于熄灭状态，红外脉冲不会产生可见光点闪烁。仅在您使用浅色顶部壁纸、对近距离闪烁光点极度敏感且能接受上述防误触降级时，再按 **音量 -** 启用隐藏。
+
+---
+
+## 致谢
+
+- 感谢 **`@酷安 枫城念旧`** 提供天玑机型跳过 `updateFullAodState` 通知底层以回落传统 AOD mode 25、修复睡死/亮度异常及兼容 HyperOS 3 的核心修复思路；
+- 感谢 **`@酷安 小智乃敲可爱`** 提供红米 K60 Ultra 拦截 `Display.STATE_DOZE_SUSPEND → Display.STATE_DOZE` 以消除全屏AOD 10 秒后屏闪的修复思路；
+- 感谢各位酷安机主提供的机型日志与实测反馈。
 
 ---
 

@@ -5,11 +5,16 @@
 AOD_MARKER="<!-- hyperos-aod-helper -->"
 AOD_RRO_FILENAME="FullAodCompatOverlay.apk"
 AOD_RRO_PKG="io.github.hyperos.aod.helper"
+AOD_MTK_LSP_FILENAME="MtkAodCompanion.apk"
+AOD_MTK_LSP_K60U_FILENAME="MtkAodCompanion_K60U.apk"
+AOD_MTK_LSP_PKG="io.github.hyperos.aod.helper.mtk"
+AOD_MTK_LSP_NAME="HyperOS AOD Helper (天玑伴侣)"
 AOD_NONUI_PERSIST="/mnt/vendor/persist/sensors/registry/registry/oem_nonui.json.oem_nonui.feature"
 AOD_BASE_DESC="✅ 为小米和红米 LTPS 及部分旧款 LTPO 机型解锁全屏AOD。"
 AOD_FAILSAFE_DESC="❌ 已触发防砖保护并自动禁用。"
 AOD_UNMOUNTED_DESC="⚠️ 模块已启用但配置未生效，请点击「执行」查看诊断。"
-AOD_SF_UNSUPPORTED_ERR="当前系统底层未内置全屏AOD支持，请先升级至最新系统后重试。若升级后仍提示不支持，说明官方尚未为该机型下放底层支持，模块无法适配（已知天玑机型 HyperOS 3 不支持，需升级至 HyperOS 4）。"
+AOD_SF_UNSUPPORTED_ERR="当前系统底层未内置全屏AOD支持，请先升级至最新系统后重试。若升级后仍提示不支持，说明官方尚未为该机型下放底层支持，模块无法适配。"
+AOD_MTK_OS3_NO_LSP_ERR="当前为天玑机型且系统底层未内置全屏AOD支持（如 HyperOS 3），未检测到 LSPosed 框架；请先安装 LSPosed 后再刷入本模块，或升级至 HyperOS 4 后重试。"
 
 aod_log() {
     local ts
@@ -198,6 +203,114 @@ aod_get_device() {
         dev="$(aod_get_prop "$key")"
         [ -n "$dev" ] && { printf '%s' "$dev"; return 0; }
     done
+    return 1
+}
+
+# 判断当前设备是否为联发科天玑平台 (MTK)
+aod_is_mtk_device() {
+    local val lower
+    for key in ro.hardware ro.board.platform ro.soc.manufacturer ro.hardware.chipname; do
+        val="$(aod_get_prop "$key")"
+        [ -n "$val" ] || continue
+        lower="$(printf '%s' "$val" | tr 'A-Z' 'a-z')"
+        case "$lower" in
+            mt*|*mediatek*|*mtk*)
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
+# 判断当前设备是否为红米 K60 Ultra (corot)
+aod_is_k60_ultra() {
+    local dev lower
+    dev="$(aod_get_device)"
+    lower="$(printf '%s' "$dev" | tr 'A-Z' 'a-z')"
+    [ "$lower" = "corot" ] && return 0
+    return 1
+}
+
+# 检测系统是否已安装并启用 LSPosed 框架（兼容官方 / JingMatrix / Zygisk / ReZygisk 等变体）
+aod_has_lsposed() {
+    local d prop id_val name_val combined found_disabled=0
+    for d in /data/adb/modules/*; do
+        [ -d "$d" ] || continue
+        prop="$d/module.prop"
+        [ -f "$prop" ] || continue
+        id_val="$(awk -F= '/^id=/{print $2; exit}' "$prop" 2>/dev/null | tr 'A-Z' 'a-z' | tr -d '\r\n')"
+        name_val="$(awk -F= '/^name=/{print $2; exit}' "$prop" 2>/dev/null | tr 'A-Z' 'a-z' | tr -d '\r\n')"
+        combined="${id_val} ${name_val}"
+        case "$combined" in
+            *lsposed*|*lspd*)
+                if [ ! -f "$d/disable" ] && [ ! -f "$d/remove" ]; then
+                    return 0
+                fi
+                found_disabled=1
+                ;;
+        esac
+    done
+
+    # 兜底：若存在已生成的 LSPosed 数据库且未发现被禁用的 LSPosed 模块目录
+    if [ "$found_disabled" = "0" ] && [ -f "/data/adb/lspd/config/modules_config.db" ]; then
+        return 0
+    fi
+    return 1
+}
+
+# 检测天玑伴侣 LSPosed APK 是否已安装
+aod_is_mtk_lsp_installed() {
+    if command -v pm >/dev/null 2>&1; then
+        pm path "$AOD_MTK_LSP_PKG" 2>/dev/null | grep -q '^package:' && return 0
+    fi
+    if command -v dumpsys >/dev/null 2>&1; then
+        dumpsys package "$AOD_MTK_LSP_PKG" 2>/dev/null | grep -q "Package \[$AOD_MTK_LSP_PKG\]" && return 0
+    fi
+    return 1
+}
+
+# 获取天玑伴侣 APK 已安装版本名
+aod_get_mtk_lsp_version() {
+    dumpsys package "$AOD_MTK_LSP_PKG" 2>/dev/null | awk -F= '/versionName=/{print $2; exit}' | tr -d '\r\n'
+}
+
+# 按机型返回对应的天玑伴侣 APK 文件名（红米 K60 Ultra 推荐作用域含系统界面，其余天玑仅含系统框架）
+aod_get_mtk_lsp_filename() {
+    if aod_is_k60_ultra; then
+        printf '%s' "$AOD_MTK_LSP_K60U_FILENAME"
+    else
+        printf '%s' "$AOD_MTK_LSP_FILENAME"
+    fi
+}
+
+# 安装或覆盖升级内置天玑伴侣 LSPosed APK（经 /data/local/tmp 中转避免 /data/adb 权限受限）
+aod_install_mtk_lsp_apk() {
+    local moddir="$1"
+    local apk_name src_apk tmp_apk out rc
+    apk_name="$(aod_get_mtk_lsp_filename)"
+    src_apk="$moddir/assets/$apk_name"
+    tmp_apk="/data/local/tmp/$apk_name"
+
+    [ -f "$src_apk" ] || { aod_log "天玑伴侣 APK 不存在: $src_apk"; return 1; }
+    command -v pm >/dev/null 2>&1 || { aod_log "pm 命令不可用，无法在当前阶段安装伴侣 APK"; return 1; }
+
+    cp -f "$src_apk" "$tmp_apk" 2>/dev/null || { aod_log "复制天玑伴侣 APK 到临时目录失败"; return 1; }
+    chmod 0644 "$tmp_apk" 2>/dev/null
+    chcon u:object_r:shell_data_file:s0 "$tmp_apk" 2>/dev/null || true
+
+    out="$(pm install -r "$tmp_apk" 2>&1)"
+    rc=$?
+    if [ "$rc" -ne 0 ] && command -v cmd >/dev/null 2>&1; then
+        out="$(cmd package install -r "$tmp_apk" 2>&1)"
+        rc=$?
+    fi
+    rm -f "$tmp_apk" 2>/dev/null
+
+    if [ "$rc" -eq 0 ] && aod_is_mtk_lsp_installed; then
+        aod_log "已成功安装天玑伴侣 LSPosed APK ($apk_name / $AOD_MTK_LSP_PKG)"
+        return 0
+    fi
+    aod_log "安装天玑伴侣 APK 失败 (rc=$rc, file=$apk_name): ${out:-unknown}"
     return 1
 }
 

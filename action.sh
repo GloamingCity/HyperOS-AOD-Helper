@@ -69,7 +69,11 @@ SF_CAP_RC=$?
 if [ "$SF_CAP_RC" = "0" ]; then
     SF_CAP_DESC="✅ 已内置全屏AOD (libmisurfaceflinger)"
 elif [ "$SF_CAP_RC" = "1" ]; then
-    SF_CAP_DESC="❌ 未检测到全屏AOD底层支持"
+    if aod_is_mtk_device && aod_has_lsposed; then
+        SF_CAP_DESC="⚠️ 未内置全屏AOD底层 (天玑伴侣 Hook 绕过模式)"
+    else
+        SF_CAP_DESC="❌ 未检测到全屏AOD底层支持"
+    fi
 else
     SF_CAP_DESC="ℹ️ 未定位到 libmisurfaceflinger.so"
 fi
@@ -177,6 +181,21 @@ if [ "$USE_RRO" = "1" ]; then
     fi
 else
     echo " RRO兼容包: 未启用 (当前机型无需启用)"
+fi
+
+if aod_is_mtk_device; then
+    LSP_STAT="未安装/未启用"
+    aod_has_lsposed && LSP_STAT="已检测到"
+    if aod_is_mtk_lsp_installed; then
+        MTK_APK_VER="$(aod_get_mtk_lsp_version)"
+        if aod_is_k60_ultra; then
+            echo " 天玑伴侣 : ✅ 已安装 (v${MTK_APK_VER:-?} | LSPosed=${LSP_STAT} | K60U需勾系统框架+系统界面)"
+        else
+            echo " 天玑伴侣 : ✅ 已安装 (v${MTK_APK_VER:-?} | LSPosed=${LSP_STAT} | 需勾系统框架)"
+        fi
+    else
+        echo " 天玑伴侣 : ⚠️ 未安装 (LSPosed=${LSP_STAT} | 请重刷本模块或手动安装 MtkAodCompanion.apk)"
+    fi
 fi
 
 HIDE_DOTS="$(cat "$STATE_DIR/hide_prox_dots" 2>/dev/null | tr -d '\r\n')"
